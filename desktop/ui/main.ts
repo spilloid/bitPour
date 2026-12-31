@@ -12,6 +12,9 @@ interface Step {phase:string;bytes:number;total:number;elapsed:number;rate:numbe
 const el=(id:string)=>document.getElementById(id)!
 const button=(id:string)=>el(id) as HTMLButtonElement
 const size=el("size") as HTMLSelectElement
+const usb=el("usb") as HTMLSelectElement
+interface Drive {id?:string;model:string;volume?:string;free:number;capacity:number;reason:string}
+let drives:Drive[]=[],canUsb=false
 const receipt=el("receipt") as HTMLTextAreaElement
 const bar=el("bar") as HTMLProgressElement
 const units=(n:number)=>n<1048576?n.toLocaleString()+" B":(n/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+" MiB"
@@ -22,12 +25,15 @@ function state(label:string,msg:string,detail="",tone=""){
 }
 function block(value:boolean){
   busy=value
-  for(const k of ["sample","choose","raw","setup"])button(k).disabled=value
+  for(const k of ["sample","choose","folder","raw","setup","refresh"])button(k).disabled=value
+  usb.disabled=value
   size.disabled=value||!!review?.installer
   button("start").disabled=value||!review||!!review.plan.blocked||!size.value
   button("cancel").disabled=!writing&&!review
 }
 function clean(){
+  el("mode").textContent="File-backed mode";el("heading").textContent="Restore an image"
+  size.hidden=false;usb.hidden=true;usb.value="";button("refresh").hidden=true;button("folder").hidden=false
   review=undefined;bar.hidden=true;receipt.hidden=true;button("copy").hidden=true
   button("raw").hidden=true;button("setup").hidden=true;button("start").textContent="Write test disk";el("count").textContent=""
 }
@@ -51,9 +57,8 @@ async function inspect(sample=false,setup=false){
     el("drive").textContent=size.value?"Test disk · "+units(p.capacity):"Choose a test disk"
     el("target").textContent="New private file · 512 B sectors"
     if(v.installer){
-      size.value="match";el("drive").textContent="FAT32 test disk";el("target").textContent="Sized automatically after staging"
-      button("start").textContent="Build Setup test disk"
-      state("Create Windows UEFI media",units(s.logical)+" of source files. "+s.warning,s.evidence+" · Boot untested")
+      size.value="match";size.hidden=true;el("heading").textContent="Create Windows media"
+      await refresh();destination()
       return
     }
     const bytes=s.logical.toLocaleString()
@@ -69,11 +74,38 @@ async function inspect(sample=false,setup=false){
     el("name").textContent="Image needs attention";el("source").textContent="Inspection stopped"
     button("raw").hidden=!String(e).includes("RAW_REQUIRED")
     button("setup").hidden=setup||!(/INSTALLER|OPTICAL_ONLY|ISO_/.test(String(e)))
+    button("folder").hidden=!button("setup").hidden||!button("raw").hidden
     state("Write blocked",String(e),"No disk was changed.","bad")
   }finally{block(false);button("cancel").focus()}
 }
 button("sample").onclick=()=>inspect(true)
-button("choose").onclick=async()=>{if(await invoke<boolean>("choose")){raw=false;await inspect()}}
+for(const id of ["choose","folder"])button(id).onclick=async()=>{
+  if(await invoke<boolean>("choose",{folder:id==="folder"})){raw=false;size.value="";await inspect(false,id==="folder")}
+}
+async function refresh(){
+  const r=await invoke<{usb:boolean;drives:Drive[];interrupted:string[]}>("status")
+  canUsb=r.usb;drives=r.drives.filter(d=>d.id)
+  el("devices").textContent=[canUsb?"Windows Setup can use dedicated FAT32 USB drives. Raw device writes are disabled.":"This build writes private test files only.",...r.drives.map(d=>d.model+" · "+d.reason)].join("\n")
+  if(r.interrupted.length&&!selected)state("Interrupted job","Inspect the receipt before using any output.",r.interrupted.join(", "),"bad")
+  usb.replaceChildren(new Option("New FAT32 test file",""))
+  for(const d of drives)usb.add(new Option(d.volume+" · "+units(d.free)+" free",d.id))
+}
+function destination(){
+  if(!review?.installer)return
+  usb.hidden=!canUsb;button("refresh").hidden=!canUsb
+  const d=drives.find(x=>x.id===usb.value),s=review.plan.source
+  el("drive").textContent=d?d.volume+" · "+units(d.capacity):"FAT32 test disk"
+  el("target").textContent=d?d.model+" · "+units(d.free)+" free":"Private file sized after staging"
+  el("mode").textContent=d?"USB · FAT32":"File-backed mode"
+  button("start").textContent=d?"Review USB write":"Build Setup test disk"
+  review.plan.blocked=d&&d.free<s.logical+64*1048576?"Not enough free space on this volume.":null
+  if(review.plan.blocked)state("Write blocked",review.plan.blocked,"Choose a different destination.","bad")
+  else if(d)state("Review Windows Setup on "+d.volume,units(s.logical)+" of source files. Existing boot files move to a backup folder. Other files stay in place.","Attachment "+d.id+" · Confirm in the Mac dialog after source checks.")
+  else state("Create Windows UEFI media",units(s.logical)+" of source files. "+s.warning,s.evidence+" · Boot untested")
+  block(false);button("cancel").focus()
+}
+usb.onchange=destination
+button("refresh").onclick=async()=>{block(true);try{await refresh();destination()}finally{block(false)}}
 button("setup").onclick=()=>inspect(false,true)
 button("raw").onclick=()=>{raw=true;inspect()}
 size.onchange=()=>{if(selected)inspect()}
@@ -83,14 +115,18 @@ button("start").onclick=async()=>{
   writing=true;block(true);button("cancel").focus()
   state("Checking approval…","Reopening the source and confirming its digest.")
   try{
-    const r=await invoke<Receipt>("start",{digest:review.digest})
+    const physical=!!review.installer&&!!usb.value
+    const r=await invoke<Receipt>("start",{digest:review.digest,target:physical?usb.value:null})
     writing=false;clean()
-    if(r.read_back_verified)state("Read-back verified",units(r.written)+" written and checked. Boot untested.",
+    if(r.read_back_verified&&r.outcome==="Verified")state("Read-back verified",units(r.written)+" written and checked. Boot untested.",
        r.manifest?Object.keys(r.manifest).length+" FAT32 files checked":"SHA-256 "+r.target_sha256,"ok")
     else state(r.outcome,r.error||"Verification incomplete.",r.failed_range?
        "First mismatch at byte "+r.failed_range[0]+" · Discard the output.":"Check the receipt before retrying.","bad")
     receipt.value=JSON.stringify(r,null,2);button("copy").hidden=false
-    el("target").textContent=r.operation_id+(r.manifest?" / setup.img":" / disk.img")
+    if(physical){
+      el("mode").textContent="USB · FAT32";el("heading").textContent="Windows media"
+      el("target").textContent=r.outcome==="Verified"?"Eject in Finder before unplugging. Boot untested.":"Check receipt "+r.operation_id+" before use."
+    }else el("target").textContent=r.operation_id+(r.manifest?" / setup.img":" / disk.img")
   }catch(e){clean();state("Stopped",String(e),"Review the source again.","bad")}
   finally{writing=false;block(false)}
 }
@@ -106,7 +142,4 @@ __TAURI__.event.listen<Step>("progress",({payload:p})=>{
   state(p.phase,units(p.bytes)+" of "+units(p.total)+" · "+units(p.rate)+"/s",
     p.elapsed.toFixed(1)+" s elapsed"+(p.eta===null?"":" · "+Math.ceil(p.eta)+" s left"))
 })
-invoke<{drives:{model:string;reason:string}[],interrupted:string[]}>("status").then(r=>{
-  el("devices").textContent=["Hardware writes are disabled in this build.",...r.drives.map(d=>d.model+" · "+d.reason)].join("\n")
-  if(r.interrupted.length&&!selected)state("Interrupted job","Check the receipt and discard incomplete output.",r.interrupted.join(", "),"bad")
-})
+refresh().catch(e=>state("Device discovery failed",String(e),"","bad"))

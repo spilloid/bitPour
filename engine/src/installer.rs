@@ -19,6 +19,7 @@ pub struct Setup {
     pub bytes: u64,
     pub split: bool,
     pub existing_parts: usize,
+    pub payload_check: String,
     pub target: String,
 }
 fn valid(name: &str) -> Result<()> {
@@ -216,6 +217,11 @@ fn analyze(files: &Files, limit: u64) -> Result<Setup> {
         bytes,
         split,
         existing_parts,
+        payload_check: if existing_parts > 0 {
+            "Split headers and file hashes".into()
+        } else {
+            "File hashes".into()
+        },
         target: "UEFI FAT32 test disk".into(),
     })
 }
@@ -229,13 +235,32 @@ fn part_name(i: usize) -> String {
 
 // The WIM header contains a shared 16-byte image GUID and 1-based part numbers.
 // A matching filename alone is insufficient to identify a split archive.
-fn verify_headers(files: &Files, count: usize) -> Result<()> {
+fn verify_headers(files: &Files, count: usize) -> Result<bool> {
+    let mut compression = None;
     let mut guid = None;
     for i in 1..=count {
-        let mut h = [0; 48];
+        let mut h = [0; 208];
         let mut f = regular(&files[&part_name(i)].0)?;
         f.read_exact(&mut h)?;
         let id: [u8; 16] = h[24..40].try_into()?;
+        let lzms = u32::from_le_bytes(h[16..20].try_into()?) & 0x80000 != 0;
+        ensure!(
+            *compression.get_or_insert(lzms) == lzms,
+            "SPLIT: inconsistent compression"
+        );
+        for resource in [48, 72, 96, 124] {
+            let len =
+                u64::from_le_bytes(h[resource..resource + 8].try_into()?) & 0x00ff_ffff_ffff_ffff;
+            let offset = u64::from_le_bytes(h[resource + 8..resource + 16].try_into()?);
+            ensure!(
+                (resource != 48 || len > 0)
+                    && (len == 0 || offset >= 208)
+                    && offset
+                        .checked_add(len)
+                        .is_some_and(|end| end <= files[&part_name(i)].1),
+                "SPLIT: truncated or invalid WIM resource"
+            );
+        }
         ensure!(
             &h[..8] == b"MSWIM\0\0\0"
                 && u32::from_le_bytes(h[8..12].try_into()?) >= 208
@@ -246,7 +271,7 @@ fn verify_headers(files: &Files, count: usize) -> Result<()> {
             "SPLIT: unexpected WIM header, archive identity or part number"
         );
     }
-    Ok(())
+    Ok(compression.unwrap_or(false))
 }
 pub fn windows_plan(input: &Path) -> Result<Setup> {
     let files = index(input)?;
@@ -320,16 +345,27 @@ pub struct IsoReview {
 }
 impl IsoReview {
     pub fn preview(input: &Path) -> Result<(Self, serde_json::Value)> {
-        let mut file = regular(input)?;
         let plan = windows_plan(input)?;
-        let digest = hash(&serde_json::to_vec(&(
-            &plan,
-            digest_file(&mut file)?,
-            identity(&file.metadata()?)?,
-        ))?);
+        let (container, digest) = if input.is_dir() {
+            let entries = index(input)?
+                .into_iter()
+                .map(|(name, (p, len))| Ok((name, len, identity(&regular(&p)?.metadata()?)?)))
+                .collect::<Result<Vec<_>>>()?;
+            (plan.bytes, hash(&serde_json::to_vec(&(&plan, entries))?))
+        } else {
+            let mut file = regular(input)?;
+            (
+                file.metadata()?.len(),
+                hash(&serde_json::to_vec(&(
+                    &plan,
+                    digest_file(&mut file)?,
+                    identity(&file.metadata()?)?,
+                ))?),
+            )
+        };
         let data = serde_json::json!({"name":input.file_name().unwrap_or_default().to_string_lossy(),
             "digest":digest,"installer":true,"plan":{"capacity":0,"blocked":null,
-            "source":{"container":file.metadata()?.len(),"logical":plan.bytes,"format":"Windows Setup",
+            "source":{"container":container,"logical":plan.bytes,"format":"Windows Setup",
                 "evidence":format!("{} · {} files",plan.architecture,plan.files),
                 "warning":if plan.split{"Split install.wim and verify all parts."}else{"Verify the boot path and each file."}}}});
         Ok((
@@ -341,7 +377,7 @@ impl IsoReview {
             data,
         ))
     }
-    pub fn execute(self, approval: &str, root: &Path, job: &Job) -> Result<serde_json::Value> {
+    fn check(&self, approval: &str) -> Result<()> {
         ensure!(
             self.digest == approval && self.issued.elapsed() < Duration::from_secs(300),
             "STALE: review Setup media again"
@@ -351,6 +387,21 @@ impl IsoReview {
             self.digest == next.digest,
             "CHANGED: review Setup media again"
         );
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    pub fn usb(
+        self,
+        approval: &str,
+        id: &str,
+        root: &Path,
+        job: &Job,
+    ) -> Result<serde_json::Value> {
+        self.check(approval)?;
+        crate::usb::install(&self.path, id, root, job)
+    }
+    pub fn execute(self, approval: &str, root: &Path, job: &Job) -> Result<serde_json::Value> {
+        self.check(approval)?;
         windows_build(&self.path, root, None, job)
     }
 }
@@ -408,7 +459,7 @@ pub(crate) fn prepare(
     let mut files = index(input)?;
     let limit = split_mib.map(|v| v as u64 * MIB).unwrap_or(MAX);
     ensure!((MIB..=MAX).contains(&limit), "SPLIT_SIZE: 1–4095 MiB");
-    let plan = analyze(&files, limit)?;
+    let mut plan = analyze(&files, limit)?;
     job.check()?;
     if !input.is_dir() {
         let id = identity(&regular(input)?.metadata()?)?;
@@ -418,8 +469,14 @@ pub(crate) fn prepare(
             "CHANGED: installer changed during extraction"
         );
     }
-    verify_headers(&files, plan.existing_parts)?;
-    if plan.existing_parts > 0 {
+    // Preserve Microsoft solid-compressed SWM sets without decoding or
+    // recompressing them. Older wimlib cannot assemble their lookup tables.
+    // A byte-copy verdict is distinct from a successful Windows image apply.
+    let solid = verify_headers(&files, plan.existing_parts)?;
+    if solid {
+        plan.payload_check = "Solid SWM • archive headers, bounds and file hashes only".into();
+    }
+    if plan.existing_parts > 0 && !solid {
         let mut verify = Command::new("wimlib-imagex");
         verify
             .arg("verify")
@@ -435,10 +492,13 @@ pub(crate) fn prepare(
             .stderr(Stdio::null())
             .status()
         {
-            Ok(status) => ensure!(
-                status.success(),
-                "SPLIT: existing WIM failed resource verification"
-            ),
+            Ok(status) => {
+                ensure!(
+                    status.success(),
+                    "SPLIT: existing WIM failed resource verification"
+                );
+                plan.payload_check = "WIM resources and file hashes".into();
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -478,6 +538,7 @@ pub(crate) fn prepare(
             .stderr(Stdio::null())
             .status()?;
         ensure!(status.success(), "SPLIT: verification failed");
+        plan.payload_check = "Transformed WIM resources and file hashes".into();
     }
     Ok((files, plan))
 }
