@@ -131,15 +131,38 @@ pub fn check_installed(
     let start = Instant::now();
     let mut checked = 0u64;
     let mut buf = vec![0; BLOCK];
+    // FAT names are case-insensitive. An independent extraction onto a
+    // case-sensitive filesystem can retain the original Microsoft casing.
+    let mut dirs = BTreeMap::<PathBuf, BTreeMap<String, std::ffi::OsString>>::new();
     for (key, expected) in manifest {
         valid(key)?;
         let mut p = volume.to_path_buf();
-        let mut it = key.split('/').peekable();
-        while let Some(c) = it.next() {
-            p.push(c);
-            if it.peek().is_some() {
-                directory(&p)?
-            }
+        for c in key.split('/') {
+            let entries = dirs.entry(p.clone());
+            let names = match entries {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    directory(&p)?;
+                    let mut names = BTreeMap::new();
+                    for item in fs::read_dir(&p)? {
+                        let os = item?.file_name();
+                        let Some(name) = os.to_str().filter(|s| s.is_ascii()) else {
+                            continue;
+                        };
+                        ensure!(
+                            names.len() < 50000
+                                && names.insert(name.to_ascii_lowercase(), os).is_none(),
+                            "LAYOUT: unexpected directory size or ambiguous names"
+                        );
+                    }
+                    e.insert(names)
+                }
+            };
+            p.push(
+                names
+                    .get(&c.to_ascii_lowercase())
+                    .with_context(|| format!("MISSING: {key}"))?,
+            );
         }
         let mut f = regular(&p).with_context(|| format!("MISSING: {key}"))?;
         let mut h = Sha256::new();

@@ -99,6 +99,14 @@ def installer():
         got={str(p.relative_to(back)).lower():sha(p) for p in back.rglob("*") if p.is_file()}
         require(got==r["manifest"] and len([k for k in got if k.endswith(".swm")])>=2,"FAT manifest")
         require(call(cli,w,"windows-check",r["operation_id"],back)["checked"]==r["written"],"recheck byte count")
+        if src==setup:
+            mixed=back/"Setup.EXE"
+            (back/"setup.exe").rename(mixed)
+            require(call(cli,w,"windows-check",r["operation_id"],back)["checked"]==r["written"],"FAT case folding")
+            (back/"setup.exe").write_bytes(b"collision")
+            require("ambiguous" in call(cli,w,"windows-check",r["operation_id"],back,code=3)["error"],"case collision")
+            (back/"setup.exe").unlink()
+            mixed.rename(back/"setup.exe")
         dest=w/(src.name+"-applied")
         run(["wimlib-imagex","apply",back/"sources/install.swm","1",dest,"--ref="+str(back/"sources/install*.swm"),"--quiet"])
         require(all(sha(p)==sha(dest/p.name) for p in payload.iterdir()),"applied WIM content")
