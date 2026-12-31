@@ -29,3 +29,39 @@ python3 scripts/package_smoke.py
 ```
 
 The generated fixtures cover existing split media, missing parts, inconsistent identities, truncation, the FAT limit, WIM splitting, an independent apply, stale plans, link refusal and deliberate damage. The directory transfer tests use isolated scratch folders. The Mac workflow never writes to attached hardware.
+
+## If activation stopped before any boot item moved
+
+If the original receipt says `Failed`, the complete copy was staged, and both `moved` and `activated` are empty, a separate macOS command can check that stage. It requires the original attachment, source, runs folder, job ID and a fresh confirmation. A changed source, missing part, altered stage, additional executable or earlier partial activation must stop the operation. Keep both sticks connected.
+
+```sh
+bitpour --runs RUNS windows-activate SOURCE --target ATTACHMENT_ID --previous JOB_ID
+```
+
+The new job compares the source with the previous manifest, checks the staged files and promotes the verified directories. The new receipt identifies the earlier job in `staged_by`. Its byte count covers the original staged copy. The new job writes no second payload. Use the new job ID to run `windows-check` after activation.
+
+## Release candidate observations
+
+The [sanitized record](evidence/0.1.0-rc.1/windows.json) separates the attempted hardware operation from the independently built disk image. The source was an existing Windows 11 x64 build 26200 installer with two Microsoft split WIM files. Its authenticity was not independently established. A private long-name UDF fixture made from that tree reproduced all 978 names and lengths. This fixture is separate from an original Microsoft ISO download.
+
+| Check | Result |
+| --- | --- |
+| [Native build and package checks](https://github.com/spilloid/bitPour/actions/runs/53043199617) | Both Mac architectures and Windows x64 passed on revision `2b3bffc`. The Intel desktop launched on a Mac. |
+| Linux desktop | A 96 MiB sample passed and intentional damage at byte 87 produced a failed result. |
+| Linux private FAT32 image | 6,430,046,250 bytes verified across 978 files. All manifest hashes matched those computed independently from the Mac source. |
+| Intel Mac, one 15.7 GB GPT FAT32 flash drive | The initial write staged 6,430,046,250 bytes in 357.89 seconds. The staged hashes matched. Root validation refused activation before any old boot item moved. |
+| Corrected Mac writer | The new review reached the local dialog. No approval arrived within the window, so the operation ended with no activation. |
+
+The first refusal exposed an AppleDouble metadata file created by macOS for the stage. The corrected writer checks the companion's exact name and header, inspects the stage for unexpected items and preserves leftover metadata with the backup. Directory fixtures include valid and invalid companions and an unexpected executable. Final physical activation, post-activation verification, safe ejection, physical UEFI boot and Windows installation are still unqualified.
+
+The installed wimlib 1.13.5 rejected the existing solid-compressed SWM resource table. The writer preserves these existing parts and checks their header fields, resource bounds and full file hashes. It reports this limited verification separately from the resource verification used when bitPour itself splits a WIM. Keep the original installation media.
+
+The read-only receipt checker was also tested against the unchanged Setup tree on Linux. The first check revealed that ISO and FAT readers can report different capitalization from the original directory. The checker now matches ASCII names case-insensitively and refuses duplicate spellings. A new check of all 978 files passed. The mixed-case fix is a later source change than the linked native packages.
+
+### Windows 11 Setup boot
+
+The SHA-256 digest of the private image matched its construction receipt before boot. QEMU presented that image in snapshot mode as the only USB mass-storage device. The third trial reached **Windows 11 Setup → Select language settings**. No other disk or network was attached. The private screenshot's SHA-256 is in the sanitized record. The USB image in the VM was constructed separately from the same source files. Its layout differs from the existing GPT flash drive.
+
+The first two trials reached the loader and then showed a blank display. The working configuration used Q35, a Haswell-noTSX CPU model, two virtual CPUs, TCG, 2,304 MiB RAM, Bochs graphics, xHCI, removable USB storage and fresh OVMF variables. Several settings changed together, so this test does not isolate a single cause. The harness now defaults to those settings. The PE boot WIM passed the independent wimlib resource check.
+
+The shared Linux worker had roughly 4 GiB available before starting the VM. That left insufficient headroom for a dedicated 4 GiB guest plus the existing live workloads. This was a Setup boot test. A complete install still needs a suitable environment meeting the [Windows 11 requirements](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements), a blank target, and a separate verdict. No existing OS disk was used.

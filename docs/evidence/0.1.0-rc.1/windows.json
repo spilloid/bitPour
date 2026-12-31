@@ -1,0 +1,86 @@
+{
+  "build": "0.1.0-rc.1",
+  "scope": "Sanitized observations. No installer contents, hardware identifiers, complete manifests or user paths.",
+  "media": {
+    "architecture": "x86_64",
+    "windows_build": 26200,
+    "split_parts": 2,
+    "files": 978,
+    "bytes": 6430046250,
+    "manifest_sha256": "ada1b0f1fb38c448580a9d7178ce3d4dbbc4034b294b62a05240b1d9f2ab981d"
+  },
+  "linux_file_image": {
+    "source_revision": "f3b438c",
+    "operation": "Construct Windows Setup",
+    "outcome": "Verified",
+    "capacity": 6931087360,
+    "image_sha256": "6b3bc05af3e5c09f9bd82693fb20a132b03846a6abbb5243cac3db549c98a638",
+    "checked": 6430046250,
+    "elapsed_ms": 566892,
+    "manifest_matches_mac": true,
+    "solid_payload_applied": false,
+    "listed_files_recheck": {
+      "revision": "69a230a",
+      "outcome": "Verified",
+      "checked": 6430046250,
+      "files": 978
+    }
+  },
+  "physical_mac": {
+    "source_revision": "7827179",
+    "host": "Intel macOS 15.8.4",
+    "layout": "mounted FAT32 on GPT",
+    "last_progress": {
+      "phase": "Checking staged files",
+      "bytes": 6430046250,
+      "total": 6430046250
+    },
+    "diagnosis": "macOS created an AppleDouble companion for the staging directory. The root comparison stopped activation.",
+    "operation": "Create Windows USB",
+    "capacity": 15728640512,
+    "sector": 512,
+    "written": 6430046250,
+    "checked": 0,
+    "write_ms": 357890,
+    "outcome": "Failed",
+    "error": "CHANGED: volume contents changed",
+    "write_complete": false,
+    "read_back_verified": false,
+    "boot_witnessed": false,
+    "may_be_incomplete": true,
+    "moved": [],
+    "activated": []
+  },
+  "fresh_review": {
+    "source_revision": "2b3bffc",
+    "outcome": "Cancelled",
+    "error": "CANCELLED: no local USB confirmation",
+    "moved": [],
+    "activated": []
+  },
+  "physical_pc_boot_witnessed": false,
+  "windows_installation_witnessed": false,
+  "boot_wim": {
+    "wimlib_version": "1.13.5",
+    "boot_index": 2,
+    "resource_verification": "Passed",
+    "architecture": "x86_64"
+  },
+  "virtual_usb": {
+    "firmware": "OVMF 4M, fresh variables",
+    "machine": "q35",
+    "acceleration": "TCG",
+    "cpu": "Haswell-noTSX",
+    "vcpus": 2,
+    "ram_mib": 2304,
+    "display": "bochs-display",
+    "usb": "qemu-xhci, removable mass storage",
+    "network": false,
+    "other_disks": 0,
+    "image_sha256": "6b3bc05af3e5c09f9bd82693fb20a132b03846a6abbb5243cac3db549c98a638",
+    "observed": "Windows 11 Setup / Select language settings",
+    "boot_witnessed": true,
+    "screenshot_sha256": "3289a7a54c4b3fe64bcf922c13732fba01d05fde606b288f7bca06f0f63ab3a4",
+    "screenshot_published": false
+  }
+}

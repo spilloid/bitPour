@@ -24,13 +24,13 @@ work=Path(tempfile.mkdtemp(prefix="boot-",dir=run))
 print("VM evidence",work,flush=True)
 firmware=Path("/usr/share/OVMF")
 shutil.copyfile(firmware/"OVMF_VARS_4M.fd",work/"vars.fd")
-args=["qemu-system-x86_64","-machine","q35,accel=tcg","-cpu","max","-smp","2",
+args=["qemu-system-x86_64","-machine","q35,accel=tcg","-cpu","Haswell-noTSX","-smp","2",
       "-m","2304","-nodefaults","-no-reboot","-display","none","-nic","none",
-      "-device","VGA","-device","qemu-xhci","-device","usb-kbd","-device","usb-tablet",
+      "-device","bochs-display","-device","qemu-xhci","-device","usb-kbd","-device","usb-tablet",
       "-drive",f"if=pflash,unit=0,readonly=on,format=raw,file={firmware}/OVMF_CODE_4M.fd",
       "-drive","if=pflash,unit=1,format=raw,file=vars.fd",
       "-drive",f"file={img},format=raw,if=none,id=installer,snapshot=on",
-      "-device","usb-storage,drive=installer,bootindex=1","-boot","strict=on",
+      "-device","usb-storage,drive=installer,removable=true,bootindex=1","-boot","strict=on",
       "-monitor","unix:hmp,server=on,wait=off"]
 if opts.scratch_disk:
     if shutil.disk_usage(work).free<90*1024**3:raise RuntimeError("Need space for private disposable VM storage")
@@ -53,8 +53,8 @@ with (work/"qemu.log").open("wb") as log,subprocess.Popen(args,cwd=work,stdout=l
                     if not buf:raise RuntimeError("Monitor closed")
                     data+=buf
             mon.recv(8192)
-            for t in range(1,121):
-                time.sleep(15)
+            for t in range(1,61):
+                time.sleep(10)
                 if (work/"stop").exists():break
                 command("screendump screen.ppm")
                 subprocess.run(["convert","screen.ppm","-resize","880x660>",f"screen-{t:02d}.png"],cwd=work,check=True)
