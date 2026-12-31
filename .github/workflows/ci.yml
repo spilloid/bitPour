@@ -1,0 +1,66 @@
+name: Desktop checks
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      native_builds:
+        description: Build Windows and both Mac architectures only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.native_builds && '["windows-2025","macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev qemu-system-x86 qemu-utils ovmf isolinux syslinux-common wimtools mtools xorriso genisoimage 7zip
+      - name: Prepare locked build
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy rustfmt
+          rustup target add x86_64-unknown-uefi
+          npm install --global typescript@5.8.3
+          cargo fetch --locked
+          cargo xtask ui
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --release --locked --workspace
+      - run: python scripts/site.py
+      - name: File comparison and USB boot under software emulation
+        if: runner.os == 'Linux'
+        run: |
+          cargo xtask demo
+          cargo xtask test
+      - run: cargo xtask package
+      - name: Check packaged CLI and private file write
+        run: python scripts/package_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unsigned-${{ matrix.os }}
+          path: |
+            artifacts/
+            runs/proof-*/*.json
+            runs/proof-*/*.log
+            runs/proof-*/bp-*/receipt.json
+            runs/checks-*/*-receipt.json
+          retention-days: 7

@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "build": "0.1.0-alpha.1",
+  "operation_id": "bp-rGL9hG1hCXSFQ2hIJM",
+  "started": 1798698901,
+  "plan": {
+    "source": {
+      "format": "VMware sparse",
+      "evidence": "v1 monolithicSparse · redundant grain tables agree",
+      "container": 327680,
+      "logical": 33554432,
+      "source_sha256": "e683c11bc5589ba72c364775f7f76f46231e60295c0954f2a01abba6a11b5db6",
+      "identity": "c27c13995030d691c61e",
+      "hole": 65536,
+      "warning": "Use an offline export. Firmware, bootloader and storage drivers may differ."
+    },
+    "host": "linux",
+    "operation": "Restore and verify",
+    "target": "New private test disk · A5 fill",
+    "capacity": 33554432,
+    "sector": 512,
+    "range": [
+      0,
+      33554432
+    ],
+    "blocked": null
+  },
+  "plan_sha256": "ee21e32661ee018dcf791447a579774ce65c85e9e1c6750adb1bb7a7205eee47",
+  "outcome": "Verified",
+  "error": null,
+  "written": 33554432,
+  "checked": 33554432,
+  "failed_range": null,
+  "write_complete": true,
+  "read_back_verified": true,
+  "boot_witnessed": false,
+  "may_be_incomplete": false,
+  "logical_sha256": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51",
+  "target_sha256": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51",
+  "write_ms": 1074,
+  "verify_ms": 405,
+  "elapsed_ms": 1507,
+  "method": "SHA-256 of decoded stream and buffered read-back after sync_all. OS and device caches may apply. Requested POSIX_FADV_DONTNEED before read-back."
+}

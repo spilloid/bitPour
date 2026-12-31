@@ -1,0 +1,17 @@
+[package]
+name = "bitpour-engine"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+fs2 = "0.4"
+libc = "0.2"
+fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Devices_DeviceAndDriverInstallation"] }

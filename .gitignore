@@ -1,0 +1,17 @@
+/target/
+**/node_modules/
+/desktop/dist/
+/desktop/gen/
+/runs/
+/artifacts/
+*.raw
+*.vmdk
+*.iso
+*.img
+*.fd
+*.wim
+*.swm
+*.esd
+.DS_Store
+
+__pycache__/

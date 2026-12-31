@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["engine", "cli", "desktop", "xtask"]
+default-members = ["engine","cli","xtask"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "0.0.1"
+
+[workspace.dependencies]
+bitpour-engine = { path = "engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+anyhow = "1"
+
+[profile.release]
+strip = true
+opt-level = "s"

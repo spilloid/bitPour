@@ -1,0 +1,33 @@
+{
+  "boot_witnessed": false,
+  "build": "0.1.0-alpha.1",
+  "capacity": 75497472,
+  "checked": 7008154,
+  "elapsed_ms": 481,
+  "manifest": {
+    "efi/boot/bootx64.efi": "1e0e629ecc45f5af462285f2b0b619a50d2d6d86301f1b0570f7a305d118a5ab",
+    "setup.exe": "76007f0ab51d9aa96fdfd14e5ae37ff69b25d17e024707381c146e24837cba31",
+    "sources/boot.wim": "ed46dace49fdd09981e6583bc8c78471049134bce24a2bfcee3b064e90f55ebd",
+    "sources/install.swm": "ac00d1184abbefc08bdbdccb70e7acc6df5f90f7f8f3aed998bd683d5c0883f9",
+    "sources/install2.swm": "37a62e107016fce782f27e7943704a0f3f638dc9f175569dee5b436dc9ce448c",
+    "sources/install3.swm": "4ec08d4c1b6a11678ac8db2a661351fbbdc5cfc95e7314e98c630ba2ff301913",
+    "sources/install4.swm": "408bd14e6942fd317c346216ee61452bbff75f397e84c3297fdd21c145bf92a5",
+    "sources/install5.swm": "38cf11a012e106d7334d5308daf38166961c6cf122bace87b929cbb545986414"
+  },
+  "may_be_incomplete": false,
+  "operation": "Construct Windows Setup",
+  "operation_id": "bp-Iw4vjifjgc8TZGc82W",
+  "outcome": "Verified",
+  "plan": {
+    "architecture": "efi/boot/bootx64.efi",
+    "bytes": 7004170,
+    "files": 4,
+    "payload": "sources/install.wim",
+    "split": true,
+    "target": "UEFI FAT32 test disk"
+  },
+  "read_back_verified": true,
+  "schema": 1,
+  "write_complete": true,
+  "written": 7008154
+}

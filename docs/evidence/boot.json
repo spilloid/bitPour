@@ -1,0 +1,22 @@
+{
+  "boot_witnessed": true,
+  "errors": [],
+  "deterministic": true,
+  "reference": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51",
+  "Raw disk": {
+    "output": "bp-4bVK3TspncvUZpkend/disk.img",
+    "sha256": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51"
+  },
+  "VMware sparse": {
+    "output": "bp-rGL9hG1hCXSFQ2hIJM/disk.img",
+    "sha256": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51"
+  },
+  "hole": "0xA5 \u2192 zero at 65536, 65536 bytes",
+  "boot_receipt": {
+    "marker": "BITPOUR_BOOT_OK 6eda732ee5013bb3ed63",
+    "disk_sha256": "97c61d36f75b6854de9282b1ec654ab357d6af42f72aa538bba95f508be04f51",
+    "operation": "bp-rGL9hG1hCXSFQ2hIJM"
+  },
+  "mismatch": "bp-lnKeCpq53Qh3EmHh3T",
+  "refusal": "bp-26ZNoyXMYtvOeqCD6r"
+}

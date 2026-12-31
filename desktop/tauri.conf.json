@@ -1,0 +1,16 @@
+{
+  "$schema":"https://schema.tauri.app/config/2",
+  "productName":"bitPour",
+  "version":"0.0.1",
+  "identifier":"tech.spillers.bitpour",
+  "build":{"frontendDist":"dist","beforeBuildCommand":"cargo xtask ui"},
+  "app":{
+    "withGlobalTauri":true,
+    "windows":[{"title":"bitPour","width":880,"height":684,"minWidth":660,"minHeight":610,"resizable":true}],
+    "security":{
+      "csp":"default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; base-uri 'none'",
+      "capabilities":[{"identifier":"main-window","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}]
+    }
+  },
+  "bundle":{"active":true,"targets":["app","dmg","deb","nsis"],"icon":["icons/icon.png","icons/icon.ico"]}
+}

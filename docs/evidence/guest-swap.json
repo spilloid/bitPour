@@ -1,0 +1,13 @@
+{
+  "before": {
+    "approved": "8c7631389970cde5de2c18211fd7b0e8f0618c6ea0221542f518ce4336149203",
+    "decoy": "8c52eb862b5ed773bed7685abf62cfbb1ed6ffc473364fde3e1972daf6067dcf",
+    "replacement": "5c6a10f42780949efc837cb3868a9031d6cfb6210dd107a65ef81a6faa9a807f"
+  },
+  "after": {
+    "approved": "8c7631389970cde5de2c18211fd7b0e8f0618c6ea0221542f518ce4336149203",
+    "decoy": "8c52eb862b5ed773bed7685abf62cfbb1ed6ffc473364fde3e1972daf6067dcf",
+    "replacement": "5c6a10f42780949efc837cb3868a9031d6cfb6210dd107a65ef81a6faa9a807f"
+  },
+  "reference": "3a773544e65223d9b42a7056a61ef7e7cc5456f67da4ecf5be4a3de7d141edb0"
+}

@@ -1,0 +1,22 @@
+{
+  "system": "Linux",
+  "arch": "x86_64",
+  "results": [
+    {
+      "MiB": 32,
+      "engine_write_MiBs": 63.4,
+      "engine_verify_MiBs": 107.0,
+      "wall_s": 1.393,
+      "dd_fsync_MiBs": 109.6,
+      "cmp_MiBs": 1060.9
+    },
+    {
+      "MiB": 256,
+      "engine_write_MiBs": 43.8,
+      "engine_verify_MiBs": 47.2,
+      "wall_s": 23.089,
+      "dd_fsync_MiBs": 80.1,
+      "cmp_MiBs": 202.3
+    }
+  ]
+}

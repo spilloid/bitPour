@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Test a disk image locally. Restore sparse images into private files and compare the written bytes.">
+  <title>bitPour · SpillersTech</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img width="38" height="38" src="mark.svg" alt=""> bitPour</a>
+    <nav aria-label="Project"><a href="#start">Quick start</a><a href="#formats">Formats</a><a href="#privacy">Privacy</a></nav>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <p class="label">SpillersTech · 0.0.1</p>
+        <h1>Check every byte.</h1>
+        <p>Restore a disk image to a private test file. See what fits, how much will be written and whether the data reads back correctly.</p>
+        <p>Version 0.0.1 is a file-backed preview. Physical writes are disabled.</p>
+        <a class="button" href="https://github.com/spilloid/bitPour/releases/tag/v0.0.1">Download bitPour 0.0.1 ↗</a>
+      </div>
+      <figure><img width="880" height="684" src="workbench.png" alt="bitPour reviewing a 96 MiB synthetic disk image and an equal-size private test disk on Linux"><figcaption>Linux workbench · Generated sample data</figcaption></figure>
+    </section>
+    <section id="start"><h2>Try the workbench</h2>
+      <p>Check the unsigned archive against SHA256SUMS and extract it. To build from <a href="https://github.com/spilloid/bitPour/tree/v0.0.1">source</a>, install the prerequisites in the README and run these commands on a development host.</p>
+      <pre><code>cargo fetch --locked
+cargo xtask ui
+cargo run --locked --release -p bitpour-desktop</code></pre>
+      <p>Choose <strong>Try with a test disk</strong>, review the two sizes and choose <strong>Write test disk</strong>. The sample stays on your computer.</p>
+    </section>
+    <section id="formats"><h2>Compatibility</h2>
+      <table><thead><tr><th>Source</th><th>Host evidence</th><th>Intended boot environment</th></tr></thead><tbody>
+        <tr><td>Flat IMG and sparse VMDK</td><td>Linux file write and read-back</td><td>Generated x86-64 UEFI fixture booted from emulated USB</td></tr>
+        <tr><td>ISOLINUX hybrid ISO</td><td>Linux file comparison</td><td>BIOS path detected, boot untested</td></tr>
+        <tr><td>Setup tree, ISO or UDF</td><td>Linux synthetic FAT32 construction</td><td>Windows UEFI, real Setup untested</td></tr>
+        <tr><td>Full Apple installer</td><td>macOS inspection only</td><td>macOS installation untested</td></tr>
+      </tbody></table>
+      <p>The Windows and Mac builds still need native qualification.</p>
+    </section>
+    <section id="verify"><h2>Verify your result</h2>
+      <p>Check the receipt for <strong>Read-back verified</strong>. The logical and target SHA-256 values should agree. A separate boot test is required to establish that firmware can start it.</p>
+      <pre><code>cargo xtask demo --file-only
+cargo xtask demo</code></pre>
+      <p>The second command runs the Linux QEMU proof. A failed or interrupted write leaves an incomplete file. Keep the source and start a fresh job.</p>
+    </section>
+    <section id="privacy"><h2>Private by default</h2>
+      <p>Image contents and receipts stay local. The app has no account, analytics or upload service. Generated files can contain all the original data. Store them privately and remove them when you finish testing.</p>
+    </section>
+  </main>
+  <footer>bitPour by SpillersTech · MIT license</footer>
+</body>
+</html>
