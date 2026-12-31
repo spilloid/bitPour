@@ -98,6 +98,7 @@ def installer():
         run(["mcopy","-s","-i",str(image)+"@@1048576","::/*",back])
         got={str(p.relative_to(back)).lower():sha(p) for p in back.rglob("*") if p.is_file()}
         require(got==r["manifest"] and len([k for k in got if k.endswith(".swm")])>=2,"FAT manifest")
+        require(call(cli,w,"windows-check",r["operation_id"],back)["checked"]==r["written"],"recheck byte count")
         dest=w/(src.name+"-applied")
         run(["wimlib-imagex","apply",back/"sources/install.swm","1",dest,"--ref="+str(back/"sources/install*.swm"),"--quiet"])
         require(all(sha(p)==sha(dest/p.name) for p in payload.iterdir()),"applied WIM content")
@@ -112,6 +113,10 @@ def installer():
             second.rename(second.with_suffix(".missing"))
             call(cli,w,"windows-plan",back,code=2)
             second.with_suffix(".missing").rename(second)
+            second.write_bytes(data[:256])
+            check=call(cli,w,"windows-check",r["operation_id"],back,code=3)
+            require(check["outcome"]=="Failed" and "install2.swm" in check["error"],"recheck missed damage")
+            call(cli,w,"windows-plan",back,code=2)
             for field in [24,40,42]:
                 second.write_bytes(data[:field]+bytes([data[field]^1])+data[field+1:])
                 call(cli,w,"windows-plan",back,code=2)

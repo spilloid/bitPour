@@ -57,7 +57,7 @@ fn insert(files: &mut Files, key: String, p: PathBuf, len: u64) -> Result<()> {
     );
     Ok(())
 }
-fn tree(root: &Path, p: &Path, files: &mut Files) -> Result<()> {
+fn directory(p: &Path) -> Result<()> {
     ensure!(p.symlink_metadata()?.is_dir(), "LAYOUT: links refused");
     #[cfg(windows)]
     {
@@ -67,6 +67,10 @@ fn tree(root: &Path, p: &Path, files: &mut Files) -> Result<()> {
             "REPARSE"
         );
     }
+    Ok(())
+}
+fn tree(root: &Path, p: &Path, files: &mut Files) -> Result<()> {
+    directory(p)?;
     for entry in fs::read_dir(p)? {
         let path = entry?.path();
         if root == p {
@@ -94,16 +98,94 @@ fn tree(root: &Path, p: &Path, files: &mut Files) -> Result<()> {
     }
     Ok(())
 }
+/// Read only the installed files named by a completed local receipt.
+/// Extra content (including a preserved boot folder) is outside this verdict.
+pub fn check_installed(
+    root: &Path,
+    id: &str,
+    volume: &Path,
+    job: &Job,
+) -> Result<serde_json::Value> {
+    let r = report(root, id)?;
+    ensure!(
+        matches!(
+            r["operation"].as_str(),
+            Some("Construct Windows Setup" | "Create Windows USB")
+        ) && r["outcome"] == "Verified"
+            && r["read_back_verified"] == true,
+        "RECEIPT: choose a verified Windows job"
+    );
+    let manifest = r["manifest"]
+        .as_object()
+        .context("Missing Setup manifest")?;
+    ensure!(
+        !manifest.is_empty() && manifest.len() <= 20000,
+        "Invalid manifest"
+    );
+    let total = r["written"].as_u64().context("Missing size")?;
+    ensure!(
+        total > 0 && total <= 64 * 1024 * MIB,
+        "Invalid installed size"
+    );
+    directory(volume)?;
+    let start = Instant::now();
+    let mut checked = 0u64;
+    let mut buf = vec![0; BLOCK];
+    for (key, expected) in manifest {
+        valid(key)?;
+        let mut p = volume.to_path_buf();
+        let mut it = key.split('/').peekable();
+        while let Some(c) = it.next() {
+            p.push(c);
+            if it.peek().is_some() {
+                directory(&p)?
+            }
+        }
+        let mut f = regular(&p).with_context(|| format!("MISSING: {key}"))?;
+        let mut h = Sha256::new();
+        loop {
+            job.check()?;
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            checked += n as u64;
+            ensure!(checked <= total, "MISMATCH: extra data in {key}");
+            h.update(&buf[..n]);
+            job.progress("Rechecking installed files", checked, total, start)?;
+        }
+        ensure!(
+            expected.as_str() == Some(&format!("{:x}", h.finalize())),
+            "MISMATCH: {key}"
+        );
+    }
+    ensure!(checked == total, "MISMATCH: installed byte count");
+    Ok(
+        serde_json::json!({"build":VERSION,"operation_id":id,"files":manifest.len(),"checked":checked,
+        "outcome":"Verified","scope":"Listed files only","boot_witnessed":false}),
+    )
+}
+fn tool(name: &str) -> Command {
+    // Finder launches do not normally inherit Homebrew's search path.
+    #[cfg(target_os = "macos")]
+    for prefix in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let path = Path::new(prefix).join(name);
+        if path.is_file() {
+            return Command::new(path);
+        }
+    }
+    Command::new(name)
+}
 fn seven() -> Result<Command> {
     for bin in ["7zz", "7z"] {
-        if Command::new(bin)
+        if tool(bin)
             .arg("i")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
         {
-            return Ok(Command::new(bin));
+            return Ok(tool(bin));
         }
     }
     bail!("DEPENDENCY: install 7-Zip with ISO and UDF support")
@@ -477,7 +559,7 @@ pub(crate) fn prepare(
         plan.payload_check = "Solid SWM • archive headers, bounds and file hashes only".into();
     }
     if plan.existing_parts > 0 && !solid {
-        let mut verify = Command::new("wimlib-imagex");
+        let mut verify = tool("wimlib-imagex");
         verify
             .arg("verify")
             .arg(files[&part_name(1)].0.canonicalize()?);
@@ -507,7 +589,7 @@ pub(crate) fn prepare(
         let (payload, _) = files.remove("sources/install.wim").unwrap();
         let parts = dir.join("parts");
         fs::create_dir(&parts)?;
-        let mut cmd = Command::new("wimlib-imagex");
+        let mut cmd = tool("wimlib-imagex");
         let status = cmd
             .arg("split")
             .arg(payload.canonicalize()?)
@@ -531,7 +613,7 @@ pub(crate) fn prepare(
             ensure!((1..=MAX).contains(&size), "SPLIT: part exceeds FAT32 limit");
             insert(&mut files, format!("sources/{part}"), p, size)?;
         }
-        let status = Command::new("wimlib-imagex")
+        let status = tool("wimlib-imagex")
             .current_dir(&parts)
             .args(["verify", "install.swm", "--ref=install*.swm"])
             .stdout(Stdio::null())

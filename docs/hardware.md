@@ -1,6 +1,6 @@
 # Manual device qualification
 
-**No physical devices have been tested.** This worksheet is for a future reviewed build with an authorized native adapter. The alpha has no physical write command. Never use the guest harness to bypass host policy.
+This worksheet covers future raw-device qualification. The [Mac Windows USB sprint](windows-usb.md) uses mounted FAT32 file operations. It grants no qualification for raw devices, other hosts or other drives. Never use the guest harness to bypass host policy.
 
 | Host | Expendable USB drive | Expendable USB SSD |
 | --- | --- | --- |

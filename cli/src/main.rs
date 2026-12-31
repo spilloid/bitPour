@@ -82,6 +82,11 @@ enum Command {
         #[arg(long)]
         target: String,
     },
+    /// Recheck the files on a mounted installer against a verified local receipt
+    WindowsCheck {
+        id: String,
+        volume: PathBuf,
+    },
     WindowsPlan {
         source: PathBuf,
     },
@@ -127,6 +132,15 @@ fn run() -> Result<i32> {
                 _ => 3,
             };
             r
+        }
+        Command::WindowsCheck { id, volume } => {
+            match installer::check_installed(&root, &id, &volume, &job) {
+                Ok(v) => v,
+                Err(e) => {
+                    code = 3;
+                    json!({"outcome":"Failed","error":e.to_string(),"boot_witnessed":false})
+                }
+            }
         }
         Command::WindowsPlan { source } => json!(installer::windows_plan(&source)?),
         Command::WindowsBuild {

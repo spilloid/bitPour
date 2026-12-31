@@ -35,9 +35,20 @@ fn runs(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 #[tauri::command]
 async fn status(app: tauri::AppHandle) -> Result<Value, String> {
-    Ok(
-        json!({"usb":cfg!(target_os="macos"),"drives":native::devices(),"interrupted":interrupted(&runs(&app)?)}),
-    )
+    let root = runs(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let drives = {
+            let work = app.state::<Work>();
+            let source = work.inner.lock().unwrap().source.clone();
+            usb::devices_for(source.as_ref().map(|s| s.0.as_path()))
+        };
+        #[cfg(not(target_os = "macos"))]
+        let drives = native::devices();
+        json!({"usb":cfg!(target_os="macos"),"drives":drives,"interrupted":interrupted(&root)})
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn choose(app: tauri::AppHandle, folder: bool) -> Result<bool, String> {

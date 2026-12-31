@@ -27,6 +27,7 @@ pub const COMMANDS: &[&str] = &[
     "mcp",
     #[cfg(target_os = "macos")]
     "windows-usb",
+    "windows-check",
     "windows-plan",
     "windows-build",
     "mac-plan",

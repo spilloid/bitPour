@@ -17,7 +17,7 @@ interface Drive {id?:string;model:string;volume?:string;free:number;capacity:num
 let drives:Drive[]=[],canUsb=false
 const receipt=el("receipt") as HTMLTextAreaElement
 const bar=el("bar") as HTMLProgressElement
-const units=(n:number)=>n<1048576?n.toLocaleString()+" B":(n/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+" MiB"
+const units=(n:number)=>n>=1073741824?(n/1073741824).toLocaleString(undefined,{maximumFractionDigits:2})+" GiB":n<1048576?n.toLocaleString()+" B":(n/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+" MiB"
 let review:View|undefined,busy=false,selected=false,raw=false,writing=false
 function state(label:string,msg:string,detail="",tone=""){
   el("state").textContent=label;el("message").textContent=msg;el("detail").textContent=detail
@@ -85,7 +85,7 @@ for(const id of ["choose","folder"])button(id).onclick=async()=>{
 async function refresh(){
   const r=await invoke<{usb:boolean;drives:Drive[];interrupted:string[]}>("status")
   canUsb=r.usb;drives=r.drives.filter(d=>d.id)
-  el("devices").textContent=[canUsb?"Windows Setup can use dedicated FAT32 USB drives. Raw device writes are disabled.":"This build writes private test files only.",...r.drives.map(d=>d.model+" · "+d.reason)].join("\n")
+  el("devices").textContent=[canUsb?"Windows Setup can use dedicated FAT32 USB drives. Raw device writes are disabled.":"This build writes private test files only.",...r.drives.map(d=>(d.volume?d.volume+" · ":"")+d.model+" · "+d.reason)].join("\n")
   if(r.interrupted.length&&!selected)state("Interrupted job","Inspect the receipt before using any output.",r.interrupted.join(", "),"bad")
   usb.replaceChildren(new Option("New FAT32 test file",""))
   for(const d of drives)usb.add(new Option(d.volume+" · "+units(d.free)+" free",d.id))
@@ -105,7 +105,10 @@ function destination(){
   block(false);button("cancel").focus()
 }
 usb.onchange=destination
-button("refresh").onclick=async()=>{block(true);try{await refresh();destination()}finally{block(false)}}
+button("refresh").onclick=async()=>{
+  block(true);usb.value=""
+  try{await refresh();destination()}catch(e){clean();state("Device discovery failed",String(e),"Review the source again.","bad")}finally{block(false)}
+}
 button("setup").onclick=()=>inspect(false,true)
 button("raw").onclick=()=>{raw=true;inspect()}
 size.onchange=()=>{if(selected)inspect()}
@@ -137,6 +140,11 @@ button("copy").onclick=()=>{
 __TAURI__.event.listen("selected",()=>{raw=false;inspect()})
 __TAURI__.event.listen<Step>("progress",({payload:p})=>{
   if(!writing)return
+  if(p.phase==="Confirm in the macOS dialog"){
+    bar.hidden=true;el("count").textContent=""
+    state(p.phase,"Check the destination and the items that will move into the backup folder.","Cancel leaves the drive unchanged.")
+    return
+  }
   bar.hidden=false;bar.max=p.total;bar.value=p.bytes
   el("count").textContent=Math.floor(100*p.bytes/p.total)+"%"
   state(p.phase,units(p.bytes)+" of "+units(p.total)+" · "+units(p.rate)+"/s",

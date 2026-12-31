@@ -11,7 +11,7 @@ use directory::Directory;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{devices, install};
+pub use mac::{devices, devices_for, install};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[cfg(target_os = "macos")]
@@ -197,6 +197,7 @@ struct Record {
     staged: bool,
     write_ms: u128,
     verify_ms: u128,
+    staged_verify_ms: u128,
 }
 fn verify(media: &Media, dir: &Directory, job: &Job, phase: &'static str) -> Result<u64> {
     let mut checked = 0;
@@ -243,7 +244,7 @@ impl Transfer<'_> {
                 dst.write_all(&buf[..n])?;
                 rec.written += n as u64;
                 left -= n as u64;
-                if left == 0 || rec.written % (BLOCK as u64) < 4096 {
+                if left == 0 || (*len - left).is_multiple_of(4 * BLOCK as u64) {
                     job.progress("Writing USB", rec.written, media.bytes, start)?;
                 }
             }
@@ -255,9 +256,17 @@ impl Transfer<'_> {
         }
         stage.flush()?;
         rec.write_ms = start.elapsed().as_millis();
+        let staged_at = Instant::now();
         verify(media, &stage, job, "Checking staged files")?;
+        rec.staged_verify_ms = staged_at.elapsed().as_millis();
         job.check()?;
         (self.validate)(true)?;
+        job.progress(
+            "Activating installer",
+            0,
+            media.roots.len() as u64,
+            Instant::now(),
+        )?;
         let backup = dir.child(&backup_name, true)?;
         for k in media.roots.iter().rev().filter(|k| self.old.contains(*k)) {
             job.check()?;
@@ -368,6 +377,10 @@ mod tests {
         assert!(tx.run(&job, &mut Record::default()).is_err());
         assert_eq!(existing(&media_dir, None)?.0, layout);
         tx.validate = &validate;
+        fs::write(media_dir.join("autounattend.xml"), b"unknown")?;
+        assert!(tx.run(&job, &mut Record::default()).is_err());
+        fs::remove_file(media_dir.join("autounattend.xml"))?;
+        assert_eq!(existing(&media_dir, None)?.0, layout);
         let mut record = Record::default();
         tx.run(&job, &mut record)?;
         assert!(record.read_back_verified);

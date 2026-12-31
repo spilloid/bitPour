@@ -3,14 +3,18 @@ Never report success from a screenshot or exit code alone. No VM installation,
 host disk, firmware customization, network or physical device is involved.
 """
 from pathlib import Path
-import hashlib,json,shutil,socket,subprocess,sys,tempfile,time
+import argparse,hashlib,json,shutil,socket,subprocess,tempfile,time
 
-run=Path(sys.argv[1]).resolve(strict=True)
+parser=argparse.ArgumentParser()
+parser.add_argument("run",type=Path)
+parser.add_argument("--scratch-disk",action="store_true",help="Attach a newly created blank 70 GiB guest disk for WinPE checks")
+opts=parser.parse_args()
+run=opts.run.resolve(strict=True)
 receipt=json.loads((run/"receipt.json").read_text())
-assert run.name==receipt["operation_id"] and run.name.startswith("bp-")
-assert receipt["operation"]=="Construct Windows Setup" and receipt["read_back_verified"]
+if not (run.name==receipt["operation_id"] and run.name.startswith("bp-")):raise ValueError("Wrong job")
+if receipt["operation"]!="Construct Windows Setup" or not receipt["read_back_verified"]:raise ValueError("Unverified job")
 img=run/"setup.img"
-assert img.is_file() and not img.is_symlink() and img.stat().st_size==receipt["capacity"]
+if not img.is_file() or img.is_symlink() or img.stat().st_size!=receipt["capacity"]:raise ValueError("Wrong image")
 with img.open("rb") as f:
     if hashlib.file_digest(f,"sha256").hexdigest()!=receipt["image_sha256"]:
         raise ValueError("Image changed")
@@ -28,6 +32,10 @@ args=["qemu-system-x86_64","-machine","q35,accel=tcg","-cpu","max","-smp","2",
       "-drive",f"file={img},format=raw,if=none,id=installer,snapshot=on",
       "-device","usb-storage,drive=installer,bootindex=1","-boot","strict=on",
       "-monitor","unix:hmp,server=on,wait=off"]
+if opts.scratch_disk:
+    if shutil.disk_usage(work).free<90*1024**3:raise RuntimeError("Need space for private disposable VM storage")
+    subprocess.run(["qemu-img","create","-f","qcow2","blank.qcow2","70G"],cwd=work,check=True)
+    args.extend(["-drive","if=none,id=dest,format=qcow2,file=blank.qcow2","-device","ide-hd,bus=ide.0,drive=dest"])
 with (work/"qemu.log").open("wb") as log,subprocess.Popen(args,cwd=work,stdout=log,stderr=log) as proc:
     try:
         for tick in range(60):
@@ -45,7 +53,7 @@ with (work/"qemu.log").open("wb") as log,subprocess.Popen(args,cwd=work,stdout=l
                     if not buf:raise RuntimeError("Monitor closed")
                     data+=buf
             mon.recv(8192)
-            for t in range(1,61):
+            for t in range(1,121):
                 time.sleep(15)
                 if (work/"stop").exists():break
                 command("screendump screen.ppm")

@@ -189,10 +189,18 @@ fn resolve(id: &str) -> Result<Disk> {
     Ok(disk)
 }
 pub fn devices() -> Vec<Value> {
+    devices_for(None)
+}
+pub fn devices_for(source: Option<&Path>) -> Vec<Value> {
+    let protected = source.and_then(|p| p.metadata().ok()).map(|m| m.dev());
     discover()
         .unwrap_or_else(|e| vec![Err(e)])
         .into_iter()
         .map(|r| match r {
+            Ok(Disk { target: t, .. }) if Some(t.device) == protected => {
+                json!({"model":t.model,"volume":t.volume,
+               "eligible":false,"reason":"Holds the source. Protected."})
+            }
             Ok(Disk {
                 target: t, free, ..
             }) => {
@@ -206,9 +214,14 @@ pub fn devices() -> Vec<Value> {
 
 // The WebView and CLI cannot supply the answer. Values are arguments, never
 // executable AppleScript text. Default focus, escape and timeout all cancel.
-fn confirm(t: &Target, media: &Media, move_count: usize, digest: &str) -> Result<()> {
-    let message=format!("Create Windows Setup on {}?\\n{} • USB • {} bytes\\nAttachment {} • No serial required\\n\\n{} files, {} bytes. Move {} conflicting items into a backup folder. Replace the old boot menu. Other files remain.\\n\\nPlan {} • Read-back follows the write.",
-        t.volume,t.model,t.bytes,t.id,media.files.len(),media.bytes,move_count,&digest[..16]).replace("\\n","\n");
+fn confirm(t: &Target, media: &Media, conflicting: &[String], digest: &str) -> Result<()> {
+    let conflicts = if conflicting.is_empty() {
+        "none".to_string()
+    } else {
+        conflicting.join(", ")
+    };
+    let message=format!("Create Windows Setup on {}?\n{} • USB • {} bytes\nAttachment {}\n\n{} files, {} bytes. Existing items moved to backup — {}. The new files replace the boot menu. Other files stay on this volume.\n\nPlan {} • Read-back follows the write.",
+        t.volume,t.model,t.bytes,t.id,media.files.len(),media.bytes,conflicts,&digest[..16]);
     let result=Command::new("/usr/bin/osascript").args(["-e",r#"on run args
 set resultDialog to display dialog (item 1 of args) with title "bitPour • Confirm USB" buttons {"Cancel", "Create Windows USB"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 90
 if gave up of resultDialog then return "cancel"
@@ -257,7 +270,12 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
         let media = Media::read(files, t.device, job)?;
         let needed = media.space(disk.free, disk.cluster)?;
         let (layout, old) = existing(&t.mount, None)?;
-        let count = media.roots.iter().filter(|k| old.contains(*k)).count();
+        let conflicts: Vec<_> = media
+            .roots
+            .iter()
+            .filter(|k| old.contains(*k))
+            .cloned()
+            .collect();
         let digest = hash(&serde_json::to_vec(&(
             &t,
             &layout,
@@ -270,10 +288,13 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
         receipt["setup"] = json!(setup);
         receipt["manifest"] = json!(media.hashes);
         receipt["required_free"] = json!(needed);
+        receipt["backup"] = json!(format!("BITPOUR-PREVIOUS-{op}"));
+        receipt["conflicts"] = json!(conflicts);
         save(&run, "review.json", &receipt)?;
         job.check()?;
         let issued = Instant::now();
-        confirm(&t, &media, count, &digest)?;
+        job.progress("Confirm in the macOS dialog", 0, 1, Instant::now())?;
+        confirm(&t, &media, &conflicts, &digest)?;
         ensure!(
             issued.elapsed() < Duration::from_secs(100),
             "STALE: review again"
