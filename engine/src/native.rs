@@ -15,8 +15,8 @@ pub fn devices() -> Vec<Value> {
         else {
             return vec![];
         };
-        return String::from_utf8_lossy(&list.stdout).lines().filter(|s|s.starts_with("/dev/disk")).map(|s|
-            json!({"model":s,"reason":"APFS backing stores and exclusive claims unverified. Blocked."})).collect();
+        String::from_utf8_lossy(&list.stdout).lines().filter(|s|s.starts_with("/dev/disk")).map(|s|
+            json!({"model":s,"reason":"APFS backing stores and exclusive claims unverified. Blocked."})).collect()
     }
     #[cfg(windows)]
     {
@@ -56,7 +56,7 @@ pub fn devices() -> Vec<Value> {
             }
             SetupDiDestroyDeviceInfoList(set);
         }
-        return result;
+        result
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     vec![]
