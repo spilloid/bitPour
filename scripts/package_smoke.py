@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
     }[system]
     require(desktop.is_file(), "Desktop binary missing")
     info = call(cli, work, "doctor")
-    require(info["version"] == version and not info["physical_writes"], "Unexpected build")
+    require(info["version"] == version and not info["raw_device_writes"] and info["physical_writes"] == (system == "Darwin"), "Unexpected build")
     image = work / "smoke.img"
     image.write_bytes(bytes(range(256)) * 4096)
     job = call(cli, work, "write", image, "--raw", "--test-disk")

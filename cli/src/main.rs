@@ -14,7 +14,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "bitPour • foreground writes create private test files only. Ctrl+C cancels."
+    about = "bitPour • image restore uses private files. macOS Windows USB needs local approval. Ctrl+C cancels."
 )]
 struct Cli {
     #[arg(long, global = true, default_value = "runs")]
@@ -74,6 +74,14 @@ enum Command {
     MacPlan {
         source: PathBuf,
     },
+    /// Create Windows x64 media on a dedicated FAT32 USB. Requires local confirmation.
+    #[cfg(target_os = "macos")]
+    WindowsUsb {
+        source: PathBuf,
+        /// Attachment ID from bitpour devices. Device paths are never accepted.
+        #[arg(long)]
+        target: String,
+    },
     WindowsPlan {
         source: PathBuf,
     },
@@ -109,6 +117,17 @@ fn run() -> Result<i32> {
     let mut code = 0;
     let output = match cli.command {
         Command::MacPlan { source } => apple::plan(&source)?,
+        #[cfg(target_os = "macos")]
+        Command::WindowsUsb { source, target } => {
+            let r = usb::install(&source, &target, &root, &job)?;
+            code = match r["outcome"].as_str() {
+                Some("Verified") => 0,
+                Some("Cancelled") => 130,
+                Some("Refused") => 2,
+                _ => 3,
+            };
+            r
+        }
         Command::WindowsPlan { source } => json!(installer::windows_plan(&source)?),
         Command::WindowsBuild {
             source,
@@ -136,7 +155,7 @@ fn run() -> Result<i32> {
         }
         Command::Doctor => {
             json!({"version":VERSION,"host":std::env::consts::OS,"commands":COMMANDS,
-            "interrupted":interrupted(&root),"physical_writes":false,"cancel":"Ctrl+C during foreground job"})
+            "interrupted":interrupted(&root),"physical_writes":cfg!(target_os="macos"),"raw_device_writes":false,"cancel":"Ctrl+C during foreground job"})
         }
         Command::Receipt { id } => report(&root, &id)?,
         Command::Mcp(i) => {

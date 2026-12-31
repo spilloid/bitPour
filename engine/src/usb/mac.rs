@@ -1,0 +1,338 @@
+//! A deliberately narrow target class. Only a single mounted FAT32 partition
+//! on a removable, physical, external USB disk. No inferred APFS mappings.
+use super::*;
+use plist::Value as P;
+use serde_json::{json, Value};
+use std::process::Command;
+mod claim;
+
+fn plist(cmd: &str, args: &[&str]) -> Result<P> {
+    let data = Command::new(cmd).args(args).output()?;
+    ensure!(
+        data.status.success() && data.stdout.len() < 16 * 1024 * 1024,
+        "macOS storage discovery failed"
+    );
+    Ok(P::from_reader(io::Cursor::new(data.stdout))?)
+}
+fn get<'a>(p: &'a P, key: &str) -> Result<&'a P> {
+    p.as_dictionary()
+        .and_then(|m| m.get(key))
+        .context("Missing device metadata")
+}
+fn text<'a>(p: &'a P, k: &str) -> Result<&'a str> {
+    get(p, k)?.as_string().context("Invalid disk string")
+}
+fn int(p: &P, k: &str) -> Result<u64> {
+    get(p, k)?
+        .as_unsigned_integer()
+        .context("Invalid disk number")
+}
+fn flag(p: &P, k: &str) -> Result<bool> {
+    get(p, k)?.as_boolean().context("Unknown disk property")
+}
+fn items(p: &P) -> Result<&[P]> {
+    Ok(p.as_array().context("Missing device array")?)
+}
+fn info(name: &str) -> Result<P> {
+    plist("/usr/sbin/diskutil", &["info", "-plist", name])
+}
+
+struct Disk {
+    target: Target,
+    free: u64,
+    cluster: u64,
+}
+fn disk(entry: &P, registry: &P) -> Result<Disk> {
+    let name = text(entry, "DeviceIdentifier")?;
+    ensure!(
+        name.strip_prefix("disk")
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())),
+        "Invalid whole disk"
+    );
+    let parts = items(get(entry, "Partitions")?)?;
+    ensure!(
+        parts.len() == 1
+            && matches!(
+                text(entry, "Content")?,
+                "FDisk_partition_scheme" | "GUID_partition_scheme"
+            ),
+        "Require a single dedicated FAT32 partition"
+    );
+    let part = &parts[0];
+    let child = text(part, "DeviceIdentifier")?;
+    ensure!(
+        child == format!("{name}s1")
+            && matches!(
+                text(part, "Content")?,
+                "Windows_FAT_32" | "Microsoft Basic Data"
+            ),
+        "Unsupported partition type"
+    );
+    let whole = info(name)?;
+    let volume = info(child)?;
+    for (p, dev) in [(&whole, name), (&volume, child)] {
+        ensure!(
+            text(p, "DeviceIdentifier")? == dev
+                && text(p, "BusProtocol")? == "USB"
+                && !flag(p, "Internal")?
+                && !flag(p, "OSInternalMedia")?
+                && !flag(p, "SystemImage")?
+                && !flag(p, "RAIDMaster")?
+                && !flag(p, "RAIDSlice")?
+                && int(p, "DeviceBlockSize")? == 512,
+            "Protected, virtual or unsupported storage"
+        );
+    }
+    ensure!(
+        text(&whole, "VirtualOrPhysical")? == "Physical"
+            && flag(&whole, "WholeDisk")?
+            && flag(&whole, "RemovableMedia")?
+            && flag(&whole, "Ejectable")?
+            && flag(&whole, "WritableMedia")?
+            && text(&volume, "ParentWholeDisk")? == name
+            && !flag(&volume, "WholeDisk")?
+            && flag(&volume, "WritableVolume")?
+            && text(&volume, "FilesystemName")? == "MS-DOS FAT32"
+            && text(&volume, "FilesystemType")? == "msdos",
+        "Need removable writable FAT32 USB media"
+    );
+    let mount = PathBuf::from(text(&volume, "MountPoint")?);
+    ensure!(
+        mount.parent() == Some(Path::new("/Volumes"))
+            && mount.canonicalize()? == mount
+            && text(part, "MountPoint")? == mount.to_str().unwrap_or(""),
+        "Unsupported mount point"
+    );
+    let dev = mount.symlink_metadata()?.dev();
+    ensure!(
+        dev != fs::metadata("/")?.dev() && dev == fs::metadata(format!("/dev/{child}"))?.rdev(),
+        "Unresolved backing store"
+    );
+    let mut matches = items(registry)?
+        .iter()
+        .filter(|d| text(d, "BSD Name").ok() == Some(name));
+    let io = matches.next().context("Missing attachment")?;
+    let bytes = int(&whole, "TotalSize")?;
+    ensure!(
+        matches.next().is_none()
+            && text(io, "IOObjectClass")? == "IOMedia"
+            && flag(io, "Whole")?
+            && flag(io, "Writable")?
+            && int(io, "Size")? == bytes
+            && int(entry, "Size")? == bytes
+            && int(io, "Preferred Block Size")? == 512,
+        "Unstable attachment"
+    );
+    let attachment = int(io, "IORegistryEntryID")?;
+    let label = text(&volume, "VolumeName")?;
+    let model = text(&whole, "IORegistryEntryName")?;
+    ensure!(
+        [label, model]
+            .iter()
+            .all(|s| s.len() <= 100 && s.is_ascii() && !s.chars().any(char::is_control)),
+        "Ambiguous device label"
+    );
+    let layout = hash(&serde_json::to_vec(&(
+        name,
+        child,
+        text(part, "Content")?,
+        int(part, "Size")?,
+        text(&volume, "VolumeUUID")?,
+        int(&volume, "PartitionMapPartitionOffset")?,
+        text(&whole, "DeviceTreePath")?,
+        text(entry, "Content")?,
+        attachment,
+        dev,
+        bytes,
+        label,
+        model,
+    ))?);
+    let id = layout[..20].to_string();
+    Ok(Disk {
+        target: Target {
+            id,
+            model: model.into(),
+            volume: label.into(),
+            bytes,
+            device: dev,
+            attachment,
+            whole: name.into(),
+            partition: child.into(),
+            mount,
+            layout,
+        },
+        free: int(&volume, "FreeSpace")?,
+        cluster: int(&volume, "VolumeAllocationBlockSize")?,
+    })
+}
+fn discover() -> Result<Vec<Result<Disk>>> {
+    let list = plist(
+        "/usr/sbin/diskutil",
+        &["list", "-plist", "external", "physical"],
+    )?;
+    let io = plist(
+        "/usr/sbin/ioreg",
+        &["-r", "-c", "IOMedia", "-a", "-l", "-w0"],
+    )?;
+    Ok(items(get(&list, "AllDisksAndPartitions")?)?
+        .iter()
+        .map(|entry| disk(entry, &io))
+        .collect())
+}
+fn resolve(id: &str) -> Result<Disk> {
+    let mut all = discover()?
+        .into_iter()
+        .flatten()
+        .filter(|d| d.target.id == id);
+    let disk = all.next().context("REPLACED: refresh USB devices")?;
+    ensure!(all.next().is_none(), "Ambiguous USB identity");
+    Ok(disk)
+}
+pub fn devices() -> Vec<Value> {
+    discover()
+        .unwrap_or_else(|e| vec![Err(e)])
+        .into_iter()
+        .map(|r| match r {
+            Ok(Disk {
+                target: t, free, ..
+            }) => {
+                json!({"id":t.id,"model":t.model,"volume":t.volume,"capacity":t.bytes,"free":free,
+           "eligible":true,"reason":"Mounted FAT32 • Windows Setup only"})
+            }
+            Err(e) => json!({"model":"External storage","eligible":false,"reason":e.to_string()}),
+        })
+        .collect()
+}
+
+// The WebView and CLI cannot supply the answer. Values are arguments, never
+// executable AppleScript text. Default focus, escape and timeout all cancel.
+fn confirm(t: &Target, media: &Media, move_count: usize, digest: &str) -> Result<()> {
+    let message=format!("Create Windows Setup on {}?\\n{} • USB • {} bytes\\nAttachment {} • No serial required\\n\\n{} files, {} bytes. Move {} conflicting items into a backup folder. Replace the old boot menu. Other files remain.\\n\\nPlan {} • Read-back follows the write.",
+        t.volume,t.model,t.bytes,t.id,media.files.len(),media.bytes,move_count,&digest[..16]).replace("\\n","\n");
+    let result=Command::new("/usr/bin/osascript").args(["-e",r#"on run args
+set resultDialog to display dialog (item 1 of args) with title "bitPour • Confirm USB" buttons {"Cancel", "Create Windows USB"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 90
+if gave up of resultDialog then return "cancel"
+return button returned of resultDialog
+end run"#,&message]).output()?;
+    ensure!(
+        result.status.success() && result.stdout == b"Create Windows USB\n",
+        "CANCELLED: no local USB confirmation"
+    );
+    Ok(())
+}
+
+pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> {
+    let disk = resolve(id)?;
+    let t = disk.target;
+    ensure!(
+        input.symlink_metadata()?.dev() != t.device,
+        "PROTECTED: source on target"
+    );
+    let ancestor = root
+        .ancestors()
+        .find(|p| p.exists())
+        .unwrap_or(Path::new("."));
+    ensure!(
+        ancestor.metadata()?.dev() != t.device,
+        "PROTECTED: receipt or staging storage on target"
+    );
+    let run = private_run(root)?;
+    ensure!(
+        run.metadata()?.dev() != t.device,
+        "PROTECTED: work folder on target"
+    );
+    let lock = create(&run.join("active"))?;
+    fs2::FileExt::try_lock_exclusive(&lock)?;
+    let op = run.file_name().unwrap().to_string_lossy().into_owned();
+    let mut receipt = json!({"schema":1,"operation_id":op,"build":VERSION,"operation":"Create Windows USB","target":t.id,
+        "capacity":t.bytes,"sector":512,"boot_witnessed":false,"ejected":false,
+        "method":"FAT32 file sync, reopen with F_NOCACHE and compare every SHA-256. Controller cache may apply.",
+        "outcome":"Interrupted","may_be_incomplete":true,"write_complete":false,"read_back_verified":false});
+    save(&run, "pending.json", &receipt)?;
+    let start = Instant::now();
+    let mut rec = Record::default();
+    let result = (|| -> Result<()> {
+        let scratch = tempfile::tempdir_in(&run)?;
+        let (files, setup) = installer::prepare(input, scratch.path(), None, job)?;
+        let media = Media::read(files, t.device, job)?;
+        let needed = media.space(disk.free, disk.cluster)?;
+        let (layout, old) = existing(&t.mount, None)?;
+        let count = media.roots.iter().filter(|k| old.contains(*k)).count();
+        let digest = hash(&serde_json::to_vec(&(
+            &t,
+            &layout,
+            &media.hashes,
+            needed,
+            &setup,
+            &op,
+        ))?);
+        receipt["plan_sha256"] = json!(digest);
+        receipt["setup"] = json!(setup);
+        receipt["manifest"] = json!(media.hashes);
+        receipt["required_free"] = json!(needed);
+        save(&run, "review.json", &receipt)?;
+        job.check()?;
+        let issued = Instant::now();
+        confirm(&t, &media, count, &digest)?;
+        ensure!(
+            issued.elapsed() < Duration::from_secs(100),
+            "STALE: review again"
+        );
+        let current = resolve(&t.id)?;
+        ensure!(current.target == t, "REPLACED");
+        media.space(current.free, current.cluster)?;
+        let dir = Directory::pin(&t.mount, t.device)?;
+        let claim = claim::Claim::new(&t.whole)?;
+        let validate = |staged: bool| -> Result<()> {
+            let fresh = resolve(&t.id)?;
+            ensure!(
+                fresh.target == t && claim.held(),
+                "REPLACED: lost attachment or claim"
+            );
+            if !staged {
+                media.space(fresh.free, fresh.cluster)?;
+            }
+            let stage = format!("BITPOUR-STAGE-{op}");
+            ensure!(
+                existing(&t.mount, staged.then_some(stage.as_str()))?.0 == layout,
+                "CHANGED: volume contents changed"
+            );
+            Ok(())
+        };
+        Transfer {
+            media: &media,
+            dir: &dir,
+            old: &old,
+            id: &op,
+            validate: &validate,
+        }
+        .run(job, &mut rec)?;
+        ensure!(
+            resolve(&t.id)?.target == t && claim.held(),
+            "LOST: verify the attachment before using it"
+        );
+        Ok(())
+    })();
+    receipt
+        .as_object_mut()
+        .unwrap()
+        .extend(serde_json::to_value(&rec)?.as_object().unwrap().clone());
+    receipt["elapsed_ms"] = json!(start.elapsed().as_millis());
+    receipt["may_be_incomplete"] = json!(rec.staged && !rec.read_back_verified);
+    receipt["outcome"] = match result {
+        Ok(()) => json!("Verified"),
+        Err(e) => {
+            let msg = e.to_string();
+            receipt["error"] = json!(msg);
+            if msg.starts_with("CANCELLED") {
+                json!("Cancelled")
+            } else if rec.staged {
+                json!("Failed")
+            } else {
+                json!("Refused")
+            }
+        }
+    };
+    save(&run, "receipt.json", &receipt)?;
+    Ok(receipt)
+}

@@ -10,7 +10,7 @@ use std::{
 const MIB: u64 = 1048576;
 const MAX: u64 = u32::MAX as u64;
 const OFFSET: u64 = MIB;
-type Files = BTreeMap<String, (PathBuf, u64)>;
+pub(crate) type Files = BTreeMap<String, (PathBuf, u64)>;
 #[derive(Serialize)]
 pub struct Setup {
     pub architecture: String,
@@ -18,6 +18,7 @@ pub struct Setup {
     pub files: usize,
     pub bytes: u64,
     pub split: bool,
+    pub existing_parts: usize,
     pub target: String,
 }
 fn valid(name: &str) -> Result<()> {
@@ -67,6 +68,16 @@ fn tree(root: &Path, p: &Path, files: &mut Files) -> Result<()> {
     }
     for entry in fs::read_dir(p)? {
         let path = entry?.path();
+        if root == p {
+            let name = path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            if name.starts_with('.') || name == "system volume information" {
+                continue;
+            }
+        }
         let key = path
             .strip_prefix(root)?
             .to_str()
@@ -164,10 +175,7 @@ fn analyze(files: &Files, limit: u64) -> Result<Setup> {
             *len <= MAX || k == "sources/install.wim",
             "SIZE: oversized ESD or unsplittable file"
         );
-        ensure!(
-            !k.ends_with(".swm"),
-            "LAYOUT: pre-split media is unsupported"
-        );
+
         bytes = bytes.checked_add(*len).context("SIZE")?;
     }
     ensure!(
@@ -178,14 +186,28 @@ fn analyze(files: &Files, limit: u64) -> Result<Setup> {
                 .all(|k| files.get(*k).is_some_and(|x| x.1 > 0)),
         "SETUP: need Setup, boot.wim and one EFI loader"
     );
-    let payloads = ["sources/install.wim", "sources/install.esd"]
-        .into_iter()
-        .filter(|k| files.contains_key(*k))
-        .collect::<Vec<_>>();
+    let payloads = [
+        "sources/install.wim",
+        "sources/install.esd",
+        "sources/install.swm",
+    ]
+    .into_iter()
+    .filter(|k| files.contains_key(*k))
+    .collect::<Vec<_>>();
     ensure!(
         payloads.len() == 1 && files[payloads[0]].1 > 0,
-        "SETUP: need exactly one install WIM or ESD"
+        "SETUP: need exactly one WIM, ESD or split WIM set"
     );
+    let existing_parts = files.keys().filter(|k| k.ends_with(".swm")).count();
+    if existing_parts > 0 {
+        ensure!(
+            payloads[0] == "sources/install.swm"
+                && (2..=128).contains(&existing_parts)
+                && (1..=existing_parts)
+                    .all(|i| files.get(&part_name(i)).is_some_and(|p| p.1 >= 208)),
+            "SPLIT: need one complete, consecutively numbered install.swm set"
+        );
+    }
     let split = payloads[0].ends_with(".wim") && files[payloads[0]].1 > limit;
     Ok(Setup {
         architecture: loaders.remove(0),
@@ -193,11 +215,46 @@ fn analyze(files: &Files, limit: u64) -> Result<Setup> {
         files: files.len(),
         bytes,
         split,
+        existing_parts,
         target: "UEFI FAT32 test disk".into(),
     })
 }
+fn part_name(i: usize) -> String {
+    if i == 1 {
+        "sources/install.swm".into()
+    } else {
+        format!("sources/install{i}.swm")
+    }
+}
+
+// The WIM header contains a shared 16-byte image GUID and 1-based part numbers.
+// A matching filename alone is insufficient to identify a split archive.
+fn verify_headers(files: &Files, count: usize) -> Result<()> {
+    let mut guid = None;
+    for i in 1..=count {
+        let mut h = [0; 48];
+        let mut f = regular(&files[&part_name(i)].0)?;
+        f.read_exact(&mut h)?;
+        let id: [u8; 16] = h[24..40].try_into()?;
+        ensure!(
+            &h[..8] == b"MSWIM\0\0\0"
+                && u32::from_le_bytes(h[8..12].try_into()?) >= 208
+                && id != [0; 16]
+                && *guid.get_or_insert(id) == id
+                && u16::from_le_bytes(h[40..42].try_into()?) as usize == i
+                && u16::from_le_bytes(h[42..44].try_into()?) as usize == count,
+            "SPLIT: unexpected WIM header, archive identity or part number"
+        );
+    }
+    Ok(())
+}
 pub fn windows_plan(input: &Path) -> Result<Setup> {
-    analyze(&index(input)?, MAX)
+    let files = index(input)?;
+    let plan = analyze(&files, MAX)?;
+    if input.is_dir() {
+        verify_headers(&files, plan.existing_parts)?;
+    }
+    Ok(plan)
 }
 
 struct Volume<'a>(&'a mut File);
@@ -338,6 +395,16 @@ fn construct(
     split_mib: Option<u32>,
     job: &Job,
 ) -> Result<serde_json::Value> {
+    let (files, plan) = prepare(input, dir, split_mib, job)?;
+    write_image(files, plan, dir, job)
+}
+
+pub(crate) fn prepare(
+    input: &Path,
+    dir: &Path,
+    split_mib: Option<u32>,
+    job: &Job,
+) -> Result<(Files, Setup)> {
     let mut files = index(input)?;
     let limit = split_mib.map(|v| v as u64 * MIB).unwrap_or(MAX);
     ensure!((MIB..=MAX).contains(&limit), "SPLIT_SIZE: 1–4095 MiB");
@@ -350,6 +417,31 @@ fn construct(
             id == identity(&regular(input)?.metadata()?)?,
             "CHANGED: installer changed during extraction"
         );
+    }
+    verify_headers(&files, plan.existing_parts)?;
+    if plan.existing_parts > 0 {
+        let mut verify = Command::new("wimlib-imagex");
+        verify
+            .arg("verify")
+            .arg(files[&part_name(1)].0.canonicalize()?);
+        for i in 2..=plan.existing_parts {
+            let mut arg = std::ffi::OsString::from("--ref=");
+            arg.push(files[&part_name(i)].0.canonicalize()?);
+            verify.arg(arg);
+        }
+        match verify
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            Ok(status) => ensure!(
+                status.success(),
+                "SPLIT: existing WIM failed resource verification"
+            ),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
     }
     if plan.split {
         let (payload, _) = files.remove("sources/install.wim").unwrap();
@@ -387,6 +479,9 @@ fn construct(
             .status()?;
         ensure!(status.success(), "SPLIT: verification failed");
     }
+    Ok((files, plan))
+}
+fn write_image(files: Files, plan: Setup, dir: &Path, job: &Job) -> Result<serde_json::Value> {
     let size = files.values().map(|(_, s)| *s).sum::<u64>();
     let capacity = (size + size / 16 + files.len() as u64 * 32768 + 64 * MIB).next_multiple_of(MIB);
     let mut mbr = [0u8; 512];
@@ -464,7 +559,8 @@ fn construct(
         );
     }
     fs.unmount()?;
-    let result = serde_json::json!({"schema":1,"build":VERSION,"operation_id":dir.file_name().unwrap().to_string_lossy(),
+    let image_sha256 = digest_file(&mut output)?;
+    let result = serde_json::json!({"image_sha256":image_sha256,"schema":1,"build":VERSION,"operation_id":dir.file_name().unwrap().to_string_lossy(),
       "operation":"Construct Windows Setup","plan":plan,"capacity":capacity,"manifest":manifest,"written":size,"checked":checked,"may_be_incomplete":false,
       "write_complete":true,"read_back_verified":true,"boot_witnessed":false,"outcome":"Verified"});
     ensure!(checked == size, "SIZE: read-back count differs");
