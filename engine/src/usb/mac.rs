@@ -235,6 +235,20 @@ end run"#,&message]).output()?;
 }
 
 pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> {
+    run_install(input, id, root, job, None)
+}
+
+pub fn activate(input: &Path, id: &str, root: &Path, job: &Job, previous: &str) -> Result<Value> {
+    run_install(input, id, root, job, Some(previous))
+}
+
+fn run_install(
+    input: &Path,
+    id: &str,
+    root: &Path,
+    job: &Job,
+    previous: Option<&str>,
+) -> Result<Value> {
     let disk = resolve(id)?;
     let t = disk.target;
     ensure!(
@@ -268,8 +282,22 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
         let scratch = tempfile::tempdir_in(&run)?;
         let (files, setup) = installer::prepare(input, scratch.path(), None, job)?;
         let media = Media::read(files, t.device, job)?;
-        let needed = media.space(disk.free, disk.cluster)?;
-        let (layout, old) = existing(&t.mount, None)?;
+        let stage = format!("BITPOUR-STAGE-{}", previous.unwrap_or(&op));
+        let needed = if let Some(prior) = previous {
+            let original = report(root, prior)?;
+            ensure!(original["operation"]=="Create Windows USB" && original["target"]==id &&
+                original["outcome"]=="Failed" && original["read_back_verified"]==false &&
+                original["staged"]==true && original["moved"]==json!([]) &&
+                original["activated"]==json!([]) && original["written"]==media.bytes &&
+                original["manifest"]==json!(media.hashes),
+                "REFUSED: need a complete, unactivated stage from this attachment and the original source");
+            staged_tree(&t.mount.join(&stage), &media)?;
+            receipt["staged_by"] = json!(prior);
+            0
+        } else {
+            media.space(disk.free, disk.cluster)?
+        };
+        let (layout, old) = existing(&t.mount, previous.map(|_| stage.as_str()))?;
         let conflicts: Vec<_> = media
             .roots
             .iter()
@@ -283,6 +311,7 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
             needed,
             &setup,
             &op,
+            &stage,
         ))?);
         receipt["plan_sha256"] = json!(digest);
         receipt["setup"] = json!(setup);
@@ -301,7 +330,9 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
         );
         let current = resolve(&t.id)?;
         ensure!(current.target == t, "REPLACED");
-        media.space(current.free, current.cluster)?;
+        if previous.is_none() {
+            media.space(current.free, current.cluster)?;
+        }
         let dir = Directory::pin(&t.mount, t.device)?;
         let claim = claim::Claim::new(&t.whole)?;
         let validate = |staged: bool| -> Result<()> {
@@ -313,21 +344,30 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
             if !staged {
                 media.space(fresh.free, fresh.cluster)?;
             }
-            let stage = format!("BITPOUR-STAGE-{op}");
+            if staged {
+                staged_tree(&t.mount.join(&stage), &media)?;
+            }
             ensure!(
                 existing(&t.mount, staged.then_some(stage.as_str()))?.0 == layout,
                 "CHANGED: volume contents changed"
             );
             Ok(())
         };
-        Transfer {
+        let transfer = Transfer {
             media: &media,
             dir: &dir,
             old: &old,
             id: &op,
             validate: &validate,
+        };
+        if previous.is_some() {
+            validate(true)?;
+            rec.staged = true;
+            rec.written = media.bytes;
+            transfer.activate(job, &mut rec, &stage)?;
+        } else {
+            transfer.run(job, &mut rec)?;
         }
-        .run(job, &mut rec)?;
         ensure!(
             resolve(&t.id)?.target == t && claim.held(),
             "LOST: verify the attachment before using it"

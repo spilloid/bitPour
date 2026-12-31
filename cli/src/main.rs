@@ -82,6 +82,15 @@ enum Command {
         #[arg(long)]
         target: String,
     },
+    /// Reverify and activate an intact, previously staged copy. New local approval required.
+    #[cfg(target_os = "macos")]
+    WindowsActivate {
+        source: PathBuf,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        previous: String,
+    },
     /// Recheck the files on a mounted installer against a verified local receipt
     WindowsCheck {
         id: String,
@@ -122,6 +131,21 @@ fn run() -> Result<i32> {
     let mut code = 0;
     let output = match cli.command {
         Command::MacPlan { source } => apple::plan(&source)?,
+        #[cfg(target_os = "macos")]
+        Command::WindowsActivate {
+            source,
+            target,
+            previous,
+        } => {
+            let r = usb::activate(&source, &target, &root, &job, &previous)?;
+            code = match r["outcome"].as_str() {
+                Some("Verified") => 0,
+                Some("Cancelled") => 130,
+                Some("Refused") => 2,
+                _ => 3,
+            };
+            r
+        }
         #[cfg(target_os = "macos")]
         Command::WindowsUsb { source, target } => {
             let r = usb::install(&source, &target, &root, &job)?;

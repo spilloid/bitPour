@@ -107,15 +107,6 @@ impl Directory {
         }
         Ok(())
     }
-    pub fn remove_empty(&self, key: &str) -> Result<()> {
-        let c = name(key)?;
-        // SAFETY: remove only our empty staging directory relative to the pinned mount.
-        let rc = unsafe { libc::unlinkat(self.0.as_raw_fd(), c.as_ptr(), libc::AT_REMOVEDIR) };
-        if rc != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        Ok(())
-    }
     pub fn flush(&self) -> Result<()> {
         Ok(self.0.sync_all()?)
     }

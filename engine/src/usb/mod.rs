@@ -11,7 +11,7 @@ use directory::Directory;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{devices, devices_for, install};
+pub use mac::{activate, devices, devices_for, install};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[cfg(target_os = "macos")]
@@ -146,6 +146,49 @@ impl Media {
     }
 }
 
+fn appledouble(path: &Path) -> Result<bool> {
+    let mut h = [0; 8];
+    let mut f = regular(path)?;
+    Ok(f.metadata()?.len() >= 8 && f.read_exact(&mut h).is_ok() && h == [0, 5, 22, 7, 0, 2, 0, 0])
+}
+// Check the complete membership before activating any directory. Never
+// promote extra files from an interrupted stage, even if all hashes match.
+fn staged_tree(root: &Path, media: &Media) -> Result<()> {
+    fn scan(p: &Path, root: &Path, known: &BTreeSet<PathBuf>) -> Result<()> {
+        for entry in fs::read_dir(p)? {
+            let file = entry?.path();
+            let part = file.strip_prefix(root)?;
+            let key = part
+                .file_name()
+                .and_then(|x| x.to_str())
+                .context("Invalid staged name")?;
+            if let Some(real) = key.strip_prefix("._") {
+                ensure!(
+                    !real.is_empty()
+                        && known.contains(&part.with_file_name(real))
+                        && appledouble(&file)?,
+                    "Unexpected sidecar"
+                );
+                continue;
+            }
+            ensure!(known.contains(part), "Unexpected item in staging");
+            let m = file.symlink_metadata()?;
+            if m.is_dir() {
+                scan(&file, root, known)?
+            } else {
+                ensure!(m.is_file(), "Unexpected staged file type");
+            }
+        }
+        Ok(())
+    }
+    ensure!(root.symlink_metadata()?.is_dir(), "Missing stage");
+    let known = media
+        .files
+        .keys()
+        .flat_map(|k| Path::new(k).ancestors().map(Path::to_owned))
+        .collect();
+    scan(root, root, &known)
+}
 fn existing(root: &Path, ignore: Option<&str>) -> Result<(String, BTreeSet<String>)> {
     let mut entries = BTreeMap::new();
     for file in fs::read_dir(root)? {
@@ -155,8 +198,19 @@ fn existing(root: &Path, ignore: Option<&str>) -> Result<(String, BTreeSet<Strin
             .into_string()
             .map_err(|_| anyhow::anyhow!("Invalid target name"))?
             .to_ascii_lowercase();
-        if ignore.is_some_and(|i| i.eq_ignore_ascii_case(&k)) {
-            continue;
+        if let Some(stage) = ignore {
+            if stage.eq_ignore_ascii_case(&k) {
+                continue;
+            }
+            if k.strip_prefix("._")
+                .is_some_and(|s| stage.eq_ignore_ascii_case(s))
+            {
+                ensure!(
+                    appledouble(&file.path())?,
+                    "Unexpected metadata beside staging"
+                );
+                continue;
+            }
         }
         if matches!(
             k.as_str(),
@@ -222,7 +276,7 @@ impl Transfer<'_> {
         let media = self.media;
         let dir = self.dir;
         let stage_name = format!("BITPOUR-STAGE-{}", self.id);
-        let backup_name = format!("BITPOUR-PREVIOUS-{}", self.id);
+
         job.check()?;
         (self.validate)(false)?;
         let stage = dir.child(&stage_name, true)?;
@@ -256,6 +310,13 @@ impl Transfer<'_> {
         }
         stage.flush()?;
         rec.write_ms = start.elapsed().as_millis();
+        self.activate(job, rec, &stage_name)
+    }
+    fn activate(&self, job: &Job, rec: &mut Record, stage_name: &str) -> Result<()> {
+        let media = self.media;
+        let dir = self.dir;
+        let backup_name = format!("BITPOUR-PREVIOUS-{}", self.id);
+        let stage = dir.child(stage_name, false)?;
         let staged_at = Instant::now();
         verify(media, &stage, job, "Checking staged files")?;
         rec.staged_verify_ms = staged_at.elapsed().as_millis();
@@ -279,7 +340,9 @@ impl Transfer<'_> {
             stage.move_item(k, dir)?;
             rec.activated.push(k.clone());
         }
-        dir.remove_empty(&stage_name)?;
+        // macOS can leave AppleDouble files behind after moving FAT entries.
+        // Preserve any remaining metadata along with the previous boot files.
+        dir.move_item(stage_name, &backup)?;
         dir.flush()?;
         rec.write_complete = true;
         let start = Instant::now();
@@ -385,6 +448,16 @@ mod tests {
         tx.run(&job, &mut record)?;
         assert!(record.read_back_verified);
         assert_eq!(record.activated.last().unwrap(), "efi");
+        let tmp = media_dir.join("BITPOUR-STAGE-other");
+        let before = existing(&media_dir, None)?;
+        fs::create_dir(&tmp)?;
+        let side = media_dir.join("._BITPOUR-STAGE-other");
+        fs::write(&side, b"unknown")?;
+        assert!(existing(&media_dir, Some("BITPOUR-STAGE-other")).is_err());
+        fs::write(&side, [0, 5, 22, 7, 0, 2, 0, 0])?;
+        assert_eq!(existing(&media_dir, Some("BITPOUR-STAGE-other"))?, before);
+        fs::write(tmp.join("surprise.exe"), b"unknown")?;
+        assert!(staged_tree(&tmp, &media).is_err());
         assert_eq!(
             fs::read(media_dir.join("BITPOUR-PREVIOUS-test/efi/old"))?,
             b"saved"
