@@ -1,5 +1,6 @@
 //! A deliberately narrow target class. Only a single mounted FAT32 partition
 //! on a removable, physical, external USB disk. No inferred APFS mappings.
+use super::identity::{Layout, Target};
 use super::*;
 use plist::Value as P;
 use serde_json::{json, Value};
@@ -132,35 +133,30 @@ fn disk(entry: &P, registry: &P) -> Result<Disk> {
             .all(|s| s.len() <= 100 && s.is_ascii() && !s.chars().any(char::is_control)),
         "Ambiguous device label"
     );
-    let layout = hash(&serde_json::to_vec(&(
-        name,
-        child,
-        text(part, "Content")?,
-        int(part, "Size")?,
-        text(&volume, "VolumeUUID")?,
-        int(&volume, "PartitionMapPartitionOffset")?,
-        text(&whole, "DeviceTreePath")?,
-        text(entry, "Content")?,
-        attachment,
-        dev,
+    let layout = Layout {
+        kind: text(part, "Content")?.into(),
+        size: int(part, "Size")?,
+        volume_uuid: text(&volume, "VolumeUUID")?.into(),
+        offset: int(&volume, "PartitionMapPartitionOffset")?,
+        scheme: text(entry, "Content")?.into(),
+        partition_uuid: text(part, "DiskUUID").ok().map(str::to_owned),
+    };
+    let mut target = Target {
+        id: String::new(),
+        model: model.into(),
+        volume: label.into(),
         bytes,
-        label,
-        model,
-    ))?);
-    let id = layout[..20].to_string();
+        device: dev,
+        attachment,
+        whole: name.into(),
+        partition: child.into(),
+        mount,
+        port: text(&whole, "DeviceTreePath")?.into(),
+        layout,
+    };
+    target.id = target.attachment_id(attachment)?;
     Ok(Disk {
-        target: Target {
-            id,
-            model: model.into(),
-            volume: label.into(),
-            bytes,
-            device: dev,
-            attachment,
-            whole: name.into(),
-            partition: child.into(),
-            mount,
-            layout,
-        },
+        target,
         free: int(&volume, "FreeSpace")?,
         cluster: int(&volume, "VolumeAllocationBlockSize")?,
     })
@@ -214,13 +210,24 @@ pub fn devices_for(source: Option<&Path>) -> Vec<Value> {
 
 // The WebView and CLI cannot supply the answer. Values are arguments, never
 // executable AppleScript text. Default focus, escape and timeout all cancel.
-fn confirm(t: &Target, media: &Media, conflicting: &[String], digest: &str) -> Result<()> {
+fn confirm(
+    t: &Target,
+    media: &Media,
+    conflicting: &[String],
+    digest: &str,
+    reconnected: bool,
+) -> Result<()> {
     let conflicts = if conflicting.is_empty() {
         "none".to_string()
     } else {
         conflicting.join(", ")
     };
-    let message=format!("Create Windows Setup on {}?\n{} • USB • {} bytes\nAttachment {}\n\n{} files, {} bytes. Existing items moved to backup — {}. The new files replace the boot menu. Other files stay on this volume.\n\nPlan {} • Read-back follows the write.",
+    let notice = if reconnected {
+        "Reconnected USB. Review this new attachment.\n"
+    } else {
+        ""
+    };
+    let message=format!("{notice}Create Windows Setup on {}?\n{} • USB • {} bytes\nAttachment {}\n\n{} files, {} bytes. Existing items moved to backup — {}. The new files replace the boot menu. Other files stay on this volume.\n\nPlan {} • Read-back follows the write.",
         t.volume,t.model,t.bytes,t.id,media.files.len(),media.bytes,conflicts,&digest[..16]);
     let result=Command::new("/usr/bin/osascript").args(["-e",r#"on run args
 set resultDialog to display dialog (item 1 of args) with title "bitPour • Confirm USB" buttons {"Cancel", "Create Windows USB"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 90
@@ -238,7 +245,13 @@ pub fn install(input: &Path, id: &str, root: &Path, job: &Job) -> Result<Value> 
     run_install(input, id, root, job, None)
 }
 
-pub fn activate(input: &Path, id: &str, root: &Path, job: &Job, previous: &str) -> Result<Value> {
+pub fn activate(
+    input: &Path,
+    id: &str,
+    root: &Path,
+    job: &Job,
+    previous: Activation<'_>,
+) -> Result<Value> {
     run_install(input, id, root, job, Some(previous))
 }
 
@@ -247,7 +260,7 @@ fn run_install(
     id: &str,
     root: &Path,
     job: &Job,
-    previous: Option<&str>,
+    previous: Option<Activation<'_>>,
 ) -> Result<Value> {
     let disk = resolve(id)?;
     let t = disk.target;
@@ -272,27 +285,33 @@ fn run_install(
     fs2::FileExt::try_lock_exclusive(&lock)?;
     let op = run.file_name().unwrap().to_string_lossy().into_owned();
     let mut receipt = json!({"schema":1,"operation_id":op,"build":VERSION,"operation":"Create Windows USB","target":t.id,
-        "capacity":t.bytes,"sector":512,"boot_witnessed":false,"ejected":false,
+        "capacity":t.bytes,"sector":512,"volume_sha256":t.volume_binding()?,"boot_witnessed":false,"ejected":false,
         "method":"FAT32 file sync, reopen with F_NOCACHE and compare every SHA-256. Controller cache may apply.",
         "outcome":"Interrupted","may_be_incomplete":true,"write_complete":false,"read_back_verified":false});
     save(&run, "pending.json", &receipt)?;
     let start = Instant::now();
     let mut rec = Record::default();
     let result = (|| -> Result<()> {
+        let reconnected = previous.is_some_and(|p| p.reconnected);
+        let original = if let Some(prior) = previous {
+            let original = report(root, prior.previous)?;
+            prior.check(&t, &original)?;
+            receipt["staged_by"] = json!(prior.previous);
+            receipt["reconnected"] = json!(reconnected);
+            Some(original)
+        } else {
+            None
+        };
         let scratch = tempfile::tempdir_in(&run)?;
         let (files, setup) = installer::prepare(input, scratch.path(), None, job)?;
         let media = Media::read(files, t.device, job)?;
-        let stage = format!("BITPOUR-STAGE-{}", previous.unwrap_or(&op));
-        let needed = if let Some(prior) = previous {
-            let original = report(root, prior)?;
-            ensure!(original["operation"]=="Create Windows USB" && original["target"]==id &&
-                original["outcome"]=="Failed" && original["read_back_verified"]==false &&
-                original["staged"]==true && original["moved"]==json!([]) &&
-                original["activated"]==json!([]) && original["written"]==media.bytes &&
-                original["manifest"]==json!(media.hashes),
-                "REFUSED: need a complete, unactivated stage from this attachment and the original source");
+        let stage = format!(
+            "BITPOUR-STAGE-{}",
+            previous.map_or(op.as_str(), |p| p.previous)
+        );
+        let needed = if let Some(original) = original {
+            super::identity::check_source(&original, media.bytes, &media.hashes)?;
             staged_tree(&t.mount.join(&stage), &media)?;
-            receipt["staged_by"] = json!(prior);
             0
         } else {
             media.space(disk.free, disk.cluster)?
@@ -312,6 +331,7 @@ fn run_install(
             &setup,
             &op,
             &stage,
+            reconnected,
         ))?);
         receipt["plan_sha256"] = json!(digest);
         receipt["setup"] = json!(setup);
@@ -323,7 +343,7 @@ fn run_install(
         job.check()?;
         let issued = Instant::now();
         job.progress("Confirm in the macOS dialog", 0, 1, Instant::now())?;
-        confirm(&t, &media, &conflicts, &digest)?;
+        confirm(&t, &media, &conflicts, &digest, reconnected)?;
         ensure!(
             issued.elapsed() < Duration::from_secs(100),
             "STALE: review again"

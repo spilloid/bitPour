@@ -32,13 +32,25 @@ The generated fixtures cover existing split media, missing parts, inconsistent i
 
 ## If activation stopped before any boot item moved
 
-If the original receipt says `Failed`, the complete copy was staged, and both `moved` and `activated` are empty, a separate macOS command can check that stage. It requires the original attachment, source, runs folder, job ID and a fresh confirmation. A changed source, missing part, altered stage, additional executable or earlier partial activation must stop the operation. Keep both sticks connected.
+If the original receipt says `Failed`, the complete copy was staged, and both `moved` and `activated` are empty, a separate macOS command can check that stage. Use the original attachment, source, runs folder and job ID. Each new plan needs fresh local confirmation. A changed source, missing part, altered stage, additional executable or earlier partial activation must stop the operation. Keep both sticks connected.
 
 ```sh
 bitpour --runs RUNS windows-activate SOURCE --target ATTACHMENT_ID --previous JOB_ID
 ```
 
 The new job compares the source with the previous manifest, checks the staged files and promotes the verified directories. The new receipt identifies the earlier job in `staged_by`. Its byte count covers the original staged copy. The new job writes no second payload. Use the new job ID to run `windows-check` after activation.
+
+### When the USB was disconnected
+
+Disconnection invalidates the old plan. On macOS, inspect the output of `bitpour devices` again and identify the intended GPT drive. Request a new plan explicitly. Never use a disk number or the previous attachment ID for the new target.
+
+```sh
+bitpour --runs RUNS windows-activate SOURCE --target NEW_ATTACHMENT_ID --previous JOB_ID --reconnected
+```
+
+The new job compares a private receipt digest covering the GPT partition UUID, FAT volume identity, model, label, capacity and geometry. These values can be cloned. Physically check the destination and the new attachment ID in the dialog. The writer rechecks the current attachment under a claim, verifies every staged file before moving boot items and reads them back afterwards. A disconnect stops the job. There is no automatic retry.
+
+For older receipts without a volume digest, this command also requires `--legacy-attachment REGISTRY_ID:PARTITION_UUID` from independent records made before disconnection. Keep those values private. The original port path, disk and partition names, device number, volume metadata and original receipt ID must all match. If the original records are unavailable, stop. Do not edit the receipt or guess the values.
 
 ## Release candidate observations
 

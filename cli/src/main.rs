@@ -90,6 +90,16 @@ enum Command {
         target: String,
         #[arg(long)]
         previous: String,
+        /// Review a reconnected GPT volume as a new job with a new target ID.
+        #[arg(long)]
+        reconnected: bool,
+        /// Older receipts only. Requires the original registry ID and GPT UUID from prior diagnostics.
+        #[arg(
+            long,
+            requires = "reconnected",
+            value_name = "REGISTRY_ID:PARTITION_UUID"
+        )]
+        legacy_attachment: Option<String>,
     },
     /// Recheck the files on a mounted installer against a verified local receipt
     WindowsCheck {
@@ -136,8 +146,15 @@ fn run() -> Result<i32> {
             source,
             target,
             previous,
+            reconnected,
+            legacy_attachment,
         } => {
-            let r = usb::activate(&source, &target, &root, &job, &previous)?;
+            let review = usb::Activation {
+                previous: &previous,
+                reconnected,
+                legacy_attachment: legacy_attachment.as_deref(),
+            };
+            let r = usb::activate(&source, &target, &root, &job, review)?;
             code = match r["outcome"].as_str() {
                 Some("Verified") => 0,
                 Some("Cancelled") => 130,

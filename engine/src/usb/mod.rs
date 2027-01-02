@@ -13,20 +13,10 @@ mod mac;
 #[cfg(target_os = "macos")]
 pub use mac::{activate, devices, devices_for, install};
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg(any(target_os = "macos", test))]
+mod identity;
 #[cfg(target_os = "macos")]
-struct Target {
-    id: String,
-    model: String,
-    volume: String,
-    bytes: u64,
-    device: u64,
-    attachment: u64,
-    whole: String,
-    partition: String,
-    mount: PathBuf,
-    layout: String,
-}
+pub use identity::Activation;
 struct Media {
     files: Files,
     hashes: BTreeMap<String, String>,
