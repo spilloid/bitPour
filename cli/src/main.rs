@@ -14,7 +14,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "bitPour • foreground writes create private test files only. Ctrl+C cancels."
+    about = "bitPour • image restore uses private files. macOS Windows USB needs local approval. Ctrl+C cancels."
 )]
 struct Cli {
     #[arg(long, global = true, default_value = "runs")]
@@ -74,6 +74,38 @@ enum Command {
     MacPlan {
         source: PathBuf,
     },
+    /// Create Windows x64 media on a dedicated FAT32 USB. Requires local confirmation.
+    #[cfg(target_os = "macos")]
+    WindowsUsb {
+        source: PathBuf,
+        /// Attachment ID from bitpour devices. Device paths are never accepted.
+        #[arg(long)]
+        target: String,
+    },
+    /// Reverify and activate an intact, previously staged copy. New local approval required.
+    #[cfg(target_os = "macos")]
+    WindowsActivate {
+        source: PathBuf,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        previous: String,
+        /// Review a reconnected GPT volume as a new job with a new target ID.
+        #[arg(long)]
+        reconnected: bool,
+        /// Older receipts only. Requires the original registry ID and GPT UUID from prior diagnostics.
+        #[arg(
+            long,
+            requires = "reconnected",
+            value_name = "REGISTRY_ID:PARTITION_UUID"
+        )]
+        legacy_attachment: Option<String>,
+    },
+    /// Recheck the files on a mounted installer against a verified local receipt
+    WindowsCheck {
+        id: String,
+        volume: PathBuf,
+    },
     WindowsPlan {
         source: PathBuf,
     },
@@ -109,6 +141,48 @@ fn run() -> Result<i32> {
     let mut code = 0;
     let output = match cli.command {
         Command::MacPlan { source } => apple::plan(&source)?,
+        #[cfg(target_os = "macos")]
+        Command::WindowsActivate {
+            source,
+            target,
+            previous,
+            reconnected,
+            legacy_attachment,
+        } => {
+            let review = usb::Activation {
+                previous: &previous,
+                reconnected,
+                legacy_attachment: legacy_attachment.as_deref(),
+            };
+            let r = usb::activate(&source, &target, &root, &job, review)?;
+            code = match r["outcome"].as_str() {
+                Some("Verified") => 0,
+                Some("Cancelled") => 130,
+                Some("Refused") => 2,
+                _ => 3,
+            };
+            r
+        }
+        #[cfg(target_os = "macos")]
+        Command::WindowsUsb { source, target } => {
+            let r = usb::install(&source, &target, &root, &job)?;
+            code = match r["outcome"].as_str() {
+                Some("Verified") => 0,
+                Some("Cancelled") => 130,
+                Some("Refused") => 2,
+                _ => 3,
+            };
+            r
+        }
+        Command::WindowsCheck { id, volume } => {
+            match installer::check_installed(&root, &id, &volume, &job) {
+                Ok(v) => v,
+                Err(e) => {
+                    code = 3;
+                    json!({"outcome":"Failed","error":e.to_string(),"boot_witnessed":false})
+                }
+            }
+        }
         Command::WindowsPlan { source } => json!(installer::windows_plan(&source)?),
         Command::WindowsBuild {
             source,
@@ -136,7 +210,7 @@ fn run() -> Result<i32> {
         }
         Command::Doctor => {
             json!({"version":VERSION,"host":std::env::consts::OS,"commands":COMMANDS,
-            "interrupted":interrupted(&root),"physical_writes":false,"cancel":"Ctrl+C during foreground job"})
+            "interrupted":interrupted(&root),"physical_writes":cfg!(target_os="macos"),"raw_device_writes":false,"cancel":"Ctrl+C during foreground job"})
         }
         Command::Receipt { id } => report(&root, &id)?,
         Command::Mcp(i) => {

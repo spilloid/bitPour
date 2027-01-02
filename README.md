@@ -1,14 +1,37 @@
 # bitPour
 
-A local disk-image workbench from SpillersTech. **0.0.1 · file-backed preview**
+A local disk-image workbench from SpillersTech. **[bitPour 0.1.0](https://github.com/spilloid/bitPour/releases/tag/v0.1.0)** · [Website](https://spilloid.github.io/bitPour/)
 
 ![A 96 MiB synthetic image in the Linux workbench](site/workbench.png)
 
-bitPour inspects an offline image, previews the byte range and restores it into a new private file. It hashes the decoded stream, flushes the output and reads it back. The desktop, CLI and local MCP server share the Rust engine. Physical targets are disabled in the application. The only tested native block writes were inside a disposable Linux guest.
+bitPour inspects an offline image, previews the byte range and restores it into a new private file. It hashes the decoded stream, flushes the output and reads it back. The desktop, CLI and local MCP server share the Rust engine. The macOS build can also create Windows x64 installation media on a dedicated, already mounted FAT32 USB stick. Raw device writes remain disabled.
 
-## Try the app
+## Create Windows 11 media on a Mac
 
-[Download bitPour 0.0.1 from GitHub Releases](https://github.com/spilloid/bitPour/releases/tag/v0.0.1). Packages are unsigned. Check the matching line in `SHA256SUMS` before opening one. Use the release page for the current platform list.
+Download [bitPour 0.1.0](https://github.com/spilloid/bitPour/releases/tag/v0.1.0) for Apple silicon or Intel. Physical USB creation is available on macOS. Windows and Linux support private test images. See [USB testing and limits](docs/windows-usb.md) for what has been exercised.
+
+During release testing on an Intel Mac, bitPour activated a staged Windows 11 installer on a 15.7 GB FAT32 USB stick. All 978 files matched the source after activation. The operator then reported a successful Windows 11 installation from that stick.
+
+1. Start with a trusted [Windows 11 x64 download](https://www.microsoft.com/software-download/windows11) or an existing Windows installer. Use a separate disposable USB stick with one FAT32 partition and enough free space for a second copy of the Setup files. Back up anything important first.
+2. Select **Setup folder…** and choose the directory containing `setup.exe`, `efi` and `sources`. A mounted installer works. For an ISO, choose **Choose image…** and **Check Setup**. Direct ISO extraction needs 7-Zip. Splitting an oversized WIM needs wimlib. The app also checks the usual Homebrew binary directories.
+3. Select the intended USB by name and capacity. The default destination is a new test file. Use **Refresh** after reconnecting a drive. Review the model, free space and attachment ID. Select **Review USB write**. Check the destination again in the Mac dialog. Cancel if anything is unclear.
+4. Keep both drives attached through both read-backs. bitPour stages new files, checks them, moves conflicting top-level items into `BITPOUR-PREVIOUS-<job>` and activates the EFI folder last. The previous boot menu will be replaced. Other files and the old volume label remain. This does not sanitize the drive.
+5. After **Read-back verified**, eject in Finder and wait for confirmation. On the intended PC, use the one-time UEFI boot menu. Reaching Windows Setup confirms boot on that machine. Exit before selecting a disk unless you intend to install Windows.
+
+The CLI offers the same local confirmation on macOS. Substitute the source folder and current attachment ID. The last command can recheck listed files after remounting the stick using the job ID in the receipt.
+
+```sh
+bitpour devices
+bitpour windows-plan "/Volumes/WINDOWS"
+bitpour windows-usb "/Volumes/WINDOWS" --target ATTACHMENT_ID
+bitpour windows-check JOB_ID "/Volumes/MYUSB"
+```
+
+The USB writer accepts a removable, external USB disk with one mounted, writable FAT32 partition, 512-byte logical sectors and a resolved backing store. It refuses APFS, ambiguous storage, multiple partitions, busy claims, the source drive and insufficient free space. There is no automatic target selection, formatting, privilege escalation or unattended confirmation.
+
+## Try the file-backed demo
+
+[Download bitPour 0.1.0 from GitHub Releases](https://github.com/spilloid/bitPour/releases/tag/v0.1.0). Packages are unsigned. Check the matching line in `SHA256SUMS` before opening one. Use the release page for the current platform list.
 
 - **Linux x86-64** · Extract the tarball and run `./bitpour-desktop` with GTK 3, WebKitGTK 4.1 and a working desktop portal. A Debian package is also available.
 - **Windows x64** · Extract the entire ZIP together and open `bitpour-desktop.exe` with WebView2 installed.
@@ -52,7 +75,7 @@ cargo build --release --locked --offline -p bitpour
 cargo xtask package
 ```
 
-Packages, dependency notices, inventory and SHA-256 checksums are generated under `artifacts/` or inside the packages. Check them with `sha256sum -c SHA256SUMS` from that folder. A checksum alone cannot authenticate the publisher. Release 0.0.1 is unsigned.
+Packages, dependency notices, inventory and SHA-256 checksums are generated under `artifacts/` or inside the packages. Check them with `sha256sum -c SHA256SUMS` from that folder. A checksum alone cannot authenticate the publisher. Release 0.1.0 is unsigned.
 
 ## Prove the write offline
 
@@ -95,17 +118,19 @@ MCP is opt-in newline-delimited JSON-RPC over stdio. Start it with one operator-
 | Raw IMG | Shared engine, explicit flat selection, 512 or 4096 B whole sectors | Image-dependent. Generated x86-64 UEFI fixture tested on Linux |
 | Hybrid ISO | Positive ISOLINUX hybrid MBR, ISO9660 and El Torito checks | Linux BIOS-style layout. Byte comparison only |
 | VMware | Standalone v1 monolithicSparse, 64 KiB grains, 512 B units, redundant tables, bounded to 256 GiB | Guest firmware, storage drivers and bootloader may need changes |
-| Setup tree, ISO, UDF | Shared FAT32 builder. Linux synthetic fixtures tested. The desktop offers **Check Setup** for detected optical installer candidates | Windows UEFI x64, IA32 or ARM64 loader path. Real installation untested |
+| Setup tree, ISO, UDF | FAT32 test image on every platform. Existing FAT32 USB on Mac | Windows UEFI. Physical file installation is limited to x64 |
 | Full installer app | macOS read-only provenance check. Automatic execution disabled | Apple installer compatibility, APFS volume mapping and elevation unqualified |
 | DMG, optical-only, layered and other virtual containers | Refused when recognized | Unsupported |
 
 Use a fully shut-down, consistent VM export. Keep the embedded extent basename unchanged. The decoder never resolves paths from descriptors. Snapshots, split extents, parent references, dirty images, compression and unsupported metadata are refused. Unknown inputs cannot be identified perfectly. Explicit flat mode is for an operator-confirmed disk. No automatic resizing, partition repair, secure erasure, physical eject or rollback is offered.
 
-The Setup builder uses private staging space and generates `setup.img`. It requires one EFI loader, `setup.exe`, `sources/boot.wim` and exactly one install WIM or ESD. It supports a conservative ASCII path subset, 20,000 files, 32 GiB per input and 48 GiB total. Allow space for the source tree, transformed parts and output. An oversized ESD is refused. Large WIMs are split before creating the output, verified and checked against the FAT file limit. Layout and file hashes do not establish executable authenticity. Use trusted original media.
+The Setup builder uses private staging space and generates `setup.img`. It requires one EFI loader, `setup.exe`, `sources/boot.wim` and exactly one install WIM, ESD or consecutive split WIM set. It supports a conservative ASCII path subset, 20,000 files, 32 GiB per input and 48 GiB total. Allow space for the source tree, transformed parts and output. An oversized ESD is refused. Large WIMs are split before creating the output, verified and checked against the FAT file limit. Pre-split SWMs retain their original names and bytes. For solid-compressed SWMs, bitPour checks archive identity, part ordering, resource bounds and file hashes. Only Windows applying the image proves that those resources are usable. Layout and file hashes do not establish executable authenticity. Use trusted original media.
 
 ## Recovery and maintenance
 
-After an interruption, check `bitpour doctor` or reopen the workbench. Inspect the recorded job ID. A pending record with no live lock is incomplete. Discard that private output, preserve the source and begin a fresh review. Jobs never resume automatically. If storage fills before a final receipt is saved, keep treating the pending record as incomplete.
+For an interrupted USB job, leave the drive connected until the job stops. Check the receipt, `BITPOUR-STAGE-<job>` and `BITPOUR-PREVIOUS-<job>` before making further changes. Activation involves several separate renames. A failure during activation may leave a mix of old and new folders. Preserve these folders and avoid booting incomplete media. There is no automatic rollback or retry.
+
+For an interrupted test file, check `bitpour doctor` or reopen the workbench. Inspect the recorded job ID. A pending record with no live lock is incomplete. Discard that private output, preserve the source and begin a fresh review. Jobs never resume automatically. If storage fills before a final receipt is saved, keep treating the pending record as incomplete.
 
 Run `cargo xtask ui`, `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace`, then `cargo xtask test` and the VM proof on Linux. See [earlier alpha qualification](docs/alpha-qualification.md) for the additional headless UI, benchmark and emulated-device checks.
 

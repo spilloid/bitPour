@@ -1,5 +1,7 @@
 //! Discovery is read-only. No discovered host device is offered to the test writer.
-use serde_json::{json, Value};
+#[cfg(not(target_os = "macos"))]
+use serde_json::json;
+use serde_json::Value;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
@@ -8,15 +10,7 @@ pub fn devices() -> Vec<Value> {
     return linux::all().unwrap_or_else(|_|vec![json!({"model":"Linux storage","reason":"Cannot resolve sysfs. Hardware writes blocked."})]);
     #[cfg(target_os = "macos")]
     {
-        // diskutil is a fixed, non-interactive front end to Disk Arbitration.
-        let Ok(list) = std::process::Command::new("/usr/sbin/diskutil")
-            .args(["list", "physical"])
-            .output()
-        else {
-            return vec![];
-        };
-        String::from_utf8_lossy(&list.stdout).lines().filter(|s|s.starts_with("/dev/disk")).map(|s|
-            json!({"model":s,"reason":"APFS backing stores and exclusive claims unverified. Blocked."})).collect()
+        crate::usb::devices()
     }
     #[cfg(windows)]
     {

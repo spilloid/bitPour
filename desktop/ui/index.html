@@ -1,15 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bitPour</title><link rel="stylesheet" href="style.css"><script defer src="main.js"></script></head>
-<body><header><div class="brand"><img width="36" height="36" src="mark.svg" alt="">bitPour</div><span class="build">0.0.1</span><button id="sample">Try with a test disk</button></header>
-<main><div class="intro"><h1>Restore an image</h1><span class="badge">File-backed mode</span></div>
+<body><header><div class="brand"><img width="36" height="36" src="mark.svg" alt="">bitPour</div><span class="build">0.1.0</span><button id="sample">Try with a test disk</button></header>
+<main><div class="intro"><h1 id="heading">Restore an image</h1><span id="mode" class="badge">File-backed mode</span></div>
 <div class="cards">
 <section class="card"><h2><svg viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h5"/></svg>Source image</h2>
 <h3 id="name">Drop an image here</h3><p id="source">Raw IMG, hybrid ISO or sparse VMDK</p>
-<div class="controls"><button id="choose">Choose image…</button><button hidden id="setup">Check Setup</button><button hidden id="raw">Use as flat raw</button></div></section>
+<div class="controls"><button id="choose">Choose image…</button><button id="folder">Setup folder…</button><button hidden id="setup">Check Setup</button><button hidden id="raw">Use as flat raw</button></div></section>
 <section class="card"><h2><svg viewBox="0 0 24 24"><path d="M3 14l3-10h12l3 10v6H3z M3 14h18 M6 17h3 M15 17h3"/></svg>Destination</h2>
 <h3 id="drive">Choose a test disk</h3><p id="target">A new private file. No hardware writes.</p>
-<div class="controls"><select aria-label="Test disk capacity" id="size"><option value="">Select capacity…</option><option value="match">Match image size</option><option value="33554432">32 MiB</option><option value="134217728">128 MiB</option><option value="1073741824">1 GiB</option></select></div></section>
+<div class="controls"><select aria-label="Test disk capacity" id="size"><option value="">Select capacity…</option><option value="match">Match image size</option><option value="33554432">32 MiB</option><option value="134217728">128 MiB</option><option value="1073741824">1 GiB</option></select><select hidden id="usb" aria-label="Setup destination"></select><button id="refresh" hidden>Refresh</button></div></section>
 </div>
 <section id="plan"><div class="line"><h2 id="state" role="status" aria-live="polite">Waiting for an image</h2><span id="count"></span></div>
 <p id="message">Choose a source or try the included 96 MiB sample.</p>

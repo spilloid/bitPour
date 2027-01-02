@@ -1,0 +1,36 @@
+name: Mac USB file tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [sprint/windows-usb-0.1.0]
+    paths:
+      - 'engine/**'
+      - 'cli/**'
+      - '.github/workflows/mac-usb.yml'
+      - 'Cargo.lock'
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test -p bitpour-engine --locked --release
+      - run: cargo build -p bitpour --locked --release
+      - name: Verify CLI
+        run: |
+          target/release/bitpour doctor
+          target/release/bitpour windows-usb --help
+          cd target/release
+          shasum -a 256 bitpour > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-intel-cli
+          path: |
+            target/release/bitpour
+            target/release/SHA256SUMS
+          retention-days: 3

@@ -25,6 +25,11 @@ pub const COMMANDS: &[&str] = &[
     "receipt",
     "doctor",
     "mcp",
+    #[cfg(target_os = "macos")]
+    "windows-usb",
+    #[cfg(target_os = "macos")]
+    "windows-activate",
+    "windows-check",
     "windows-plan",
     "windows-build",
     "mac-plan",
@@ -537,3 +542,6 @@ pub fn execute(
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+pub mod usb;

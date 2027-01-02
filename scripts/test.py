@@ -98,10 +98,38 @@ def installer():
         run(["mcopy","-s","-i",str(image)+"@@1048576","::/*",back])
         got={str(p.relative_to(back)).lower():sha(p) for p in back.rglob("*") if p.is_file()}
         require(got==r["manifest"] and len([k for k in got if k.endswith(".swm")])>=2,"FAT manifest")
-        dest=back/"applied"
+        require(call(cli,w,"windows-check",r["operation_id"],back)["checked"]==r["written"],"recheck byte count")
+        if src==setup:
+            mixed=back/"Setup.EXE"
+            (back/"setup.exe").rename(mixed)
+            require(call(cli,w,"windows-check",r["operation_id"],back)["checked"]==r["written"],"FAT case folding")
+            (back/"setup.exe").write_bytes(b"collision")
+            require("ambiguous" in call(cli,w,"windows-check",r["operation_id"],back,code=3)["error"],"case collision")
+            (back/"setup.exe").unlink()
+            mixed.rename(back/"setup.exe")
+        dest=w/(src.name+"-applied")
         run(["wimlib-imagex","apply",back/"sources/install.swm","1",dest,"--ref="+str(back/"sources/install*.swm"),"--quiet"])
         require(all(sha(p)==sha(dest/p.name) for p in payload.iterdir()),"applied WIM content")
         print("PASS Windows",src.name,len(got),"files independently read, SWM applied")
+        if src==setup:
+            # Import a real split payload, like the output of the Media Creation Tool.
+            rebuilt=call(cli,w,"windows-build",back,"--test-disk")
+            require(rebuilt["plan"]["existing_parts"]>=2,"split WIM detection")
+            require(rebuilt["manifest"]==got,"split WIM changed")
+            second=back/"sources/install2.swm"
+            data=second.read_bytes()
+            second.rename(second.with_suffix(".missing"))
+            call(cli,w,"windows-plan",back,code=2)
+            second.with_suffix(".missing").rename(second)
+            second.write_bytes(data[:256])
+            check=call(cli,w,"windows-check",r["operation_id"],back,code=3)
+            require(check["outcome"]=="Failed" and "install2.swm" in check["error"],"recheck missed damage")
+            call(cli,w,"windows-plan",back,code=2)
+            for field in [24,40,42]:
+                second.write_bytes(data[:field]+bytes([data[field]^1])+data[field+1:])
+                call(cli,w,"windows-plan",back,code=2)
+            second.write_bytes(data)
+            print("PASS pre-split import, missing part, mixed archive, incorrect numbering and count")
 def main():
     errors=[]
     for fn in [formats,installer]:

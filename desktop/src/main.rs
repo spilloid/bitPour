@@ -34,15 +34,32 @@ fn runs(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn status(app: tauri::AppHandle) -> Result<Value, String> {
-    Ok(json!({"drives":native::devices(),"interrupted":interrupted(&runs(&app)?)}))
+async fn status(app: tauri::AppHandle) -> Result<Value, String> {
+    let root = runs(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let drives = {
+            let work = app.state::<Work>();
+            let source = work.inner.lock().unwrap().source.clone();
+            usb::devices_for(source.as_ref().map(|s| s.0.as_path()))
+        };
+        #[cfg(not(target_os = "macos"))]
+        let drives = native::devices();
+        json!({"usb":cfg!(target_os="macos"),"drives":drives,"interrupted":interrupted(&root)})
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn choose(app: tauri::AppHandle) -> Result<bool, String> {
-    let file = rfd::AsyncFileDialog::new()
-        .add_filter("Disk image", &["img", "raw", "vmdk", "iso"])
-        .pick_file()
-        .await;
+async fn choose(app: tauri::AppHandle, folder: bool) -> Result<bool, String> {
+    let file = if folder {
+        rfd::AsyncFileDialog::new().pick_folder().await
+    } else {
+        rfd::AsyncFileDialog::new()
+            .add_filter("Disk image", &["img", "raw", "vmdk", "iso"])
+            .pick_file()
+            .await
+    };
     if let Some(f) = file {
         select(&app, f.path().to_owned())?;
         return Ok(true);
@@ -97,7 +114,7 @@ async fn preview(
             .source
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Choose an image first"))?;
-        if setup {
+        if setup || path.is_dir() {
             let (review, data) = installer::IsoReview::preview(path)?;
             s.review = Some(Task::Setup(review));
             return Ok(data);
@@ -118,7 +135,11 @@ fn cancel(work: State<'_, Work>) {
     work.cancel.store(true, Ordering::Release)
 }
 #[tauri::command]
-async fn start(app: tauri::AppHandle, digest: String) -> Result<Value, String> {
+async fn start(
+    app: tauri::AppHandle,
+    digest: String,
+    target: Option<String>,
+) -> Result<Value, String> {
     let root = runs(&app)?;
     let work = app.state::<Work>();
     let review = {
@@ -140,6 +161,13 @@ async fn start(app: tauri::AppHandle, digest: String) -> Result<Value, String> {
                 let _ = handle.emit("progress", p);
             },
         };
+        if let Some(id) = target {
+            #[cfg(target_os = "macos")]
+            if let Task::Setup(r) = review {
+                return r.usb(&digest, &id, &root, &job);
+            }
+            anyhow::bail!("USB is available only for Windows Setup on macOS. Review {id} again.");
+        }
         match review {
             Task::Restore(r) => execute(*r, &digest, &root, None, &job).map(|v| json!(v)),
             Task::Setup(r) => r.execute(&digest, &root, &job),
