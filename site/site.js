@@ -92,51 +92,31 @@ reset.addEventListener('click', () => {
   flip.disabled = true;
 });
 
-// Only request GitHub's public release metadata as downloads approach.
-// Never infer the current version from /latest or follow a URL from JSON.
-const repo = 'spilloid/bitPour';
-const tag = 'v0.1.0';
-const note = byId('release-note');
-const links = [...document.querySelectorAll('[data-package]')];
-async function loadDownloads() {
-  const abort = new AbortController();
-  const timeout = setTimeout(() => abort.abort(), 6500);
-  try {
-    const response = await fetch('https://api.github.com/repos/' + repo + '/releases/tags/' + tag, {
-      credentials: 'omit', referrerPolicy: 'no-referrer', signal: abort.signal
-    });
-    if (response.status === 404) {
-      note.textContent = 'The 0.1.0 packages aren’t public yet. Check GitHub Releases or build from source below.';
-      return;
-    }
-    if (!response.ok) return;
-    const release = await response.json();
-    if (release.tag_name !== tag || release.draft || release.prerelease) return;
-    const names = new Set(release.assets.filter(asset => asset.state === 'uploaded' && asset.size > 0).map(asset => asset.name));
-    const base = 'https://github.com/' + repo + '/releases/';
-    byId('releases').href = base + 'tag/' + tag;
-    if (!names.has('SHA256SUMS')) return;
-    for (const link of links) {
-      const file = link.dataset.package;
-      link.href = names.has(file) ? base + 'download/' + tag + '/' + file : base + 'tag/' + tag;
-      if (names.has(file)) link.classList.add('available');
-    }
-    note.textContent = links.every(link => names.has(link.dataset.package)) ? '' :
-      'Some packages are pending. Check GitHub Releases for the current list.';
-  } catch {
-    // Keep the working GitHub Releases fallback on an offline or rate-limited request.
-  } finally {
-    clearTimeout(timeout);
+// Each link still opens the full capture without JavaScript.
+const shot = byId('shot');
+const captions = {
+  review: [shot.alt, byId('shot-description').textContent],
+  verified: ['bitPour showing Read-back verified and a SHA-256 digest',
+    'After reading back all 96 MiB, bitPour shows the matching hash and offers a copy of the receipt.'],
+  mismatch: ['bitPour reporting a failed read-back at byte 87',
+    'For this test we deliberately changed one byte in the output. The desktop app caught it at byte 87, just like the browser demo.']
+};
+const views = document.querySelectorAll('[data-view]');
+function selectView(link) {
+  const [alt, text] = captions[link.dataset.view];
+  for (const item of views) {
+    if (item === link) item.setAttribute('aria-current', 'true');
+    else item.removeAttribute('aria-current');
   }
+  shot.alt = alt;
+  byId('full-shot').href = shot.src = link.href;
+  byId('shot-description').textContent = text;
 }
-if ('IntersectionObserver' in window) {
-  const observer = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) {
-      observer.disconnect();
-      loadDownloads();
-    }
-  }, {rootMargin: '300px'});
-  observer.observe(byId('downloads'));
-} else {
-  loadDownloads();
+for (const link of views) {
+  link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    selectView(link);
+  });
 }
+views[0].setAttribute('aria-current', 'true');
