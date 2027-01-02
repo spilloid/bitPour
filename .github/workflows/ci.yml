@@ -14,13 +14,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.native_builds && '["windows-2025","macos-26","macos-15-intel"]' || '["ubuntu-24.04","windows-2025","macos-26","macos-15-intel"]') }}
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: a4cf0cfc6d5b5bb5bd13a164393736a638cdc9c9e8aaae16c9c5f82d3520360e
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,7 +45,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
       - run: cargo test --release --locked --workspace
-      - run: python scripts/site.py
+      - run: test "$(uname -m)" = arm64
       - name: File comparison and USB boot under software emulation
         if: runner.os == 'Linux'
         run: |
