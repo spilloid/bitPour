@@ -113,6 +113,13 @@ p.small,.duo>div:first-child p.small {font-size:.94rem;color:var(--sub);line-hei
 #demo-receipt {margin-top:1.3rem;color:var(--mint);font-size:.92rem}
 pre {padding:1rem 0 0;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
 .proof {background:radial-gradient(ellipse at 75% 45%,#102a24 0%,transparent 52%),#0a1010}
+.guide-link,.usb-guide a {color:var(--mint);text-decoration:underline;text-underline-offset:.2em}
+.usb-guide {border-bottom:1px solid var(--rule)}
+.usb-guide ol {margin:0;padding-left:1.4rem;color:var(--tone);line-height:1.65}
+.usb-guide li {padding-left:.45rem}
+.usb-guide li+li {margin-top:1.25rem}
+.usb-guide li::marker {color:var(--mint);font-weight:650}
+.usb-guide strong,.usb-guide b {color:var(--light);font-weight:600}
 .receipt {background:#08100fcf;border-color:#30403e}
 .receipt .row {justify-content:flex-start;gap:.9rem;color:var(--mint);font-size:1.25rem;letter-spacing:-.025em}
 .receipt strong {font-weight:610}
