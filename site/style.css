@@ -136,8 +136,6 @@ pre {padding:1rem 0 0;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wr
 .choices a:hover {background:#203e34}
 .choices .icon {width:1.1rem;height:1.1rem}
 .choices span {color:#b1c6bf;font-size:.83rem;font-weight:440;margin-left:auto}
-#release-note:empty {display:none}
-#release-note:not(:empty) {margin-bottom:.7rem;color:#ffcc94}
 .faq {border-top:1px solid var(--rule);align-items:start;grid-template-columns:.78fr 1.22fr}
 .questions details {border-bottom:1px solid var(--rule)}
 .questions summary {list-style:none;font-size:1.19rem;letter-spacing:-.024em;line-height:1.45;font-weight:540;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.6rem 0}
@@ -270,12 +268,7 @@ footer {border-top:1px solid var(--rule)}
   .bars i {transition:background-color .18s ease}
 }
 
-/* Keep the release status in view when packages are still being built. */
-#release-note:not(:empty) {margin:1.35rem 0 0;max-width:48rem}
-#release-note:not(:empty) + .systems {margin-top:1.5rem}
-.choices a:not(.available) {background:#171f20;color:#c1cbcb}
-.choices a:not(.available):hover {background:#202a2b}
-.choices a:not(.available) .download,.choices a.available .github {display:none}
+.choices a.available .github {display:none}
 @media(max-width:360px) {
   .window {gap:.48rem;padding-inline:.8rem}
   .window .icon {display:none}
@@ -296,3 +289,29 @@ footer {border-top:1px solid var(--rule)}
     mask-composite:intersect;
   }
 }
+
+.tour {border-top:1px solid var(--rule)}
+.tour figure {margin:0;min-width:0}
+.tour figure a {display:block;border-radius:1rem;background:#10221e;box-shadow:0 1rem 6rem #6ff2c410}
+.tour img {display:block;width:100%;height:auto;border-radius:inherit}
+.tour figcaption {font-size:.875rem;color:var(--sub);text-align:center;margin-top:1.05rem;line-height:1.5}
+.shots {display:flex;gap:.55rem;flex-wrap:wrap;margin-top:1.8rem}
+.shots a {font-size:.92rem;font-weight:550;border:1px solid #394240;border-radius:.62rem;padding:.8rem 1.1rem}
+.shots a[aria-current],.shots a:hover {color:var(--mint);background:#102a24;border-color:#6ff2c49e}
+#shot-description {min-height:4.95em}
+@media(max-width:1050px) {
+  .shots {gap:.42rem}
+  .shots a {padding:.8rem .72rem;font-size:.86rem}
+}
+@media(max-width:760px) {
+  .tour {gap:1rem}
+  #shot-description {min-height:3.3em}
+}
+@media(max-width:365px) {
+  .shots a {padding:.78rem .54rem;font-size:.81rem}
+}
+.questions table {border-collapse:collapse;color:var(--tone);text-align:left;font-size:.93rem;line-height:1.55;margin-bottom:1.6rem}
+.questions th,.questions td {vertical-align:top;border-top:1px solid var(--rule);padding:.72rem 0}
+.questions th {font-weight:550;color:var(--light)}
+.questions th:first-child {width:38%;padding-right:1rem}
+.questions thead th {color:var(--mint)}
