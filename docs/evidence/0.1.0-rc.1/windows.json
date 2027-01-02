@@ -82,5 +82,44 @@
     "boot_witnessed": true,
     "screenshot_sha256": "3289a7a54c4b3fe64bcf922c13732fba01d05fde606b288f7bca06f0f63ab3a4",
     "screenshot_published": false
+  },
+  "physical_activation": {
+    "source_revision": "7ed1f6b",
+    "host": "Intel macOS 15.8.4",
+    "layout": "mounted FAT32 on GPT",
+    "operation": "New review of the original completed stage on a reconnected drive",
+    "matched_original_manifest": true,
+    "files": 978,
+    "payload_copied_again": false,
+    "reconnected": true,
+    "outcome": "Verified",
+    "write_complete": true,
+    "read_back_verified": true,
+    "may_be_incomplete": false,
+    "checked": 6430046250,
+    "staged_verify_ms": 89146,
+    "verify_ms": 90400,
+    "elapsed_ms": 420682,
+    "moved": [
+      "efi",
+      "boot",
+      "autorun.inf"
+    ],
+    "activated": [
+      "autorun.inf",
+      "boot",
+      "bootmgr",
+      "bootmgr.efi",
+      "setup.exe",
+      "sources",
+      "support",
+      "efi"
+    ],
+    "boot_witnessed": false,
+    "backup_items_present": true,
+    "uefi_path": "efi/boot/bootx64.efi",
+    "uefi_architecture": "x86-64",
+    "efi_and_bcd_digests_rechecked": true,
+    "ejection_after_exit": "Confirmed separately by macOS diskutil"
   }
 }

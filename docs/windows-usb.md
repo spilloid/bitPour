@@ -63,8 +63,13 @@ The [sanitized record](evidence/0.1.0-rc.1/windows.json) separates the attempted
 | Linux private FAT32 image | 6,430,046,250 bytes verified across 978 files. All manifest hashes matched those computed independently from the Mac source. |
 | Intel Mac, one 15.7 GB GPT FAT32 flash drive | The initial write staged 6,430,046,250 bytes in 357.89 seconds. The staged hashes matched. Root validation refused activation before any old boot item moved. |
 | Corrected Mac writer | The new review reached the local dialog. No approval arrived within the window, so the operation ended with no activation. |
+| [Reconnected drive and new CLI review](https://github.com/spilloid/bitPour/actions/runs/53299087896) | All 13 engine tests passed on Intel macOS and Linux. The local hardware run on revision `7ed1f6b` verified all 978 files before and after activation. macOS confirmed ejection separately. |
 
-The first refusal exposed an AppleDouble metadata file created by macOS for the stage. The corrected writer checks the companion's exact name and header, inspects the stage for unexpected items and preserves leftover metadata with the backup. Directory fixtures include valid and invalid companions and an unexpected executable. Final physical activation, post-activation verification, safe ejection, physical UEFI boot and Windows installation are still unqualified.
+The first refusal exposed an AppleDouble metadata file created by macOS for the stage. The corrected writer checks the companion's exact name and header, inspects the stage for unexpected items and preserves leftover metadata with the backup. Directory fixtures include valid and invalid companions and an unexpected executable.
+
+The reconnected drive passed a new local review. The original source manifest matched the earlier job. A full check of the stage took 89.146 seconds. The writer moved the old boot items into a backup, then activated Windows Setup with EFI last. Read-back of 6,430,046,250 bytes from the final paths took 90.400 seconds. The job reused the staged payload.
+
+An independent check found the backup items, confirmed the same GPT and FAT identities and matched the EFI loader and BCD hashes. The loader was an x86-64 EFI application. The writer exited before macOS ejected the drive, so the separate removal record carries the ejection result. Physical PC boot and a full Windows installation remain unobserved. A fresh one-pass hardware run with the latest code is also outstanding.
 
 The installed wimlib 1.13.5 rejected the existing solid-compressed SWM resource table. The writer preserves these existing parts and checks their header fields, resource bounds and full file hashes. It reports this limited verification separately from the resource verification used when bitPour itself splits a WIM. Keep the original installation media.
 

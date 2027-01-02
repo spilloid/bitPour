@@ -10,6 +10,8 @@ bitPour inspects an offline image, previews the byte range and restores it into 
 
 Use the sprint build for this feature. **The public 0.0.1 download only creates test files.** See [USB testing and limits](docs/windows-usb.md) for what has been exercised.
 
+On an Intel Mac, bitPour activated a previously staged Windows 11 installer on a 15.7 GB FAT32 USB stick. All 978 files matched the source after activation. The separate virtual USB reached Windows Setup. Booting the physical stick on a PC remains unconfirmed.
+
 1. Start with a trusted [Windows 11 x64 download](https://www.microsoft.com/software-download/windows11) or an existing Windows installer. Use a separate disposable USB stick with one FAT32 partition and enough free space for a second copy of the Setup files. Back up anything important first.
 2. Select **Setup folder…** and choose the directory containing `setup.exe`, `efi` and `sources`. A mounted installer works. For an ISO, choose **Choose image…** and **Check Setup**. Direct ISO extraction needs 7-Zip. Splitting an oversized WIM needs wimlib. The app also checks the usual Homebrew binary directories.
 3. Select the intended USB by name and capacity. The default destination is a new test file. Use **Refresh** after reconnecting a drive. Review the model, free space and attachment ID. Select **Review USB write**. Check the destination again in the Mac dialog. Cancel if anything is unclear.
