@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "bitpour"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bitpour-engine",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "bitpour-desktop"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bitpour-engine",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "bitpour-engine"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "fatfs",
@@ -4282,7 +4282,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
 ]

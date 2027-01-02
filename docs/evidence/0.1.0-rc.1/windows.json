@@ -121,5 +121,14 @@
     "uefi_architecture": "x86-64",
     "efi_and_bcd_digests_rechecked": true,
     "ejection_after_exit": "Confirmed separately by macOS diskutil"
+  },
+  "operator_report": {
+    "date": "2027-01-02",
+    "source": "operator",
+    "media": "verified physical USB from the activation job",
+    "windows_11_installation": "successful",
+    "pc_model": null,
+    "secure_boot": null,
+    "independently_observed": false
   }
 }

@@ -1,6 +1,6 @@
 # bitPour
 
-A local disk-image workbench from SpillersTech. **0.1.0-rc.1 · Windows USB sprint**
+A local disk-image workbench from SpillersTech. **[bitPour 0.1.0](https://github.com/spilloid/bitPour/releases/tag/v0.1.0)** · [Website](https://spilloid.github.io/bitPour/)
 
 ![A 96 MiB synthetic image in the Linux workbench](site/workbench.png)
 
@@ -8,9 +8,9 @@ bitPour inspects an offline image, previews the byte range and restores it into 
 
 ## Create Windows 11 media on a Mac
 
-Use the sprint build for this feature. **The public 0.0.1 download only creates test files.** See [USB testing and limits](docs/windows-usb.md) for what has been exercised.
+Download [bitPour 0.1.0](https://github.com/spilloid/bitPour/releases/tag/v0.1.0) for Apple silicon or Intel. Physical USB creation is available on macOS. Windows and Linux support private test images. See [USB testing and limits](docs/windows-usb.md) for what has been exercised.
 
-On an Intel Mac, bitPour activated a previously staged Windows 11 installer on a 15.7 GB FAT32 USB stick. All 978 files matched the source after activation. The separate virtual USB reached Windows Setup. Booting the physical stick on a PC remains unconfirmed.
+During release testing on an Intel Mac, bitPour activated a staged Windows 11 installer on a 15.7 GB FAT32 USB stick. All 978 files matched the source after activation. The operator then reported a successful Windows 11 installation from that stick.
 
 1. Start with a trusted [Windows 11 x64 download](https://www.microsoft.com/software-download/windows11) or an existing Windows installer. Use a separate disposable USB stick with one FAT32 partition and enough free space for a second copy of the Setup files. Back up anything important first.
 2. Select **Setup folder…** and choose the directory containing `setup.exe`, `efi` and `sources`. A mounted installer works. For an ISO, choose **Choose image…** and **Check Setup**. Direct ISO extraction needs 7-Zip. Splitting an oversized WIM needs wimlib. The app also checks the usual Homebrew binary directories.
@@ -31,7 +31,7 @@ The USB writer accepts a removable, external USB disk with one mounted, writable
 
 ## Try the file-backed demo
 
-[Download bitPour 0.0.1 from GitHub Releases](https://github.com/spilloid/bitPour/releases/tag/v0.0.1). Packages are unsigned. Check the matching line in `SHA256SUMS` before opening one. Use the release page for the current platform list.
+[Download bitPour 0.1.0 from GitHub Releases](https://github.com/spilloid/bitPour/releases/tag/v0.1.0). Packages are unsigned. Check the matching line in `SHA256SUMS` before opening one. Use the release page for the current platform list.
 
 - **Linux x86-64** · Extract the tarball and run `./bitpour-desktop` with GTK 3, WebKitGTK 4.1 and a working desktop portal. A Debian package is also available.
 - **Windows x64** · Extract the entire ZIP together and open `bitpour-desktop.exe` with WebView2 installed.
@@ -75,7 +75,7 @@ cargo build --release --locked --offline -p bitpour
 cargo xtask package
 ```
 
-Packages, dependency notices, inventory and SHA-256 checksums are generated under `artifacts/` or inside the packages. Check them with `sha256sum -c SHA256SUMS` from that folder. A checksum alone cannot authenticate the publisher. Release 0.0.1 is unsigned.
+Packages, dependency notices, inventory and SHA-256 checksums are generated under `artifacts/` or inside the packages. Check them with `sha256sum -c SHA256SUMS` from that folder. A checksum alone cannot authenticate the publisher. Release 0.1.0 is unsigned.
 
 ## Prove the write offline
 

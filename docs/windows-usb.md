@@ -1,6 +1,6 @@
 # Windows USB test record
 
-This branch develops 0.1.0. The published 0.0.1 build remains file-backed. Use only trusted Windows media, a spare FAT32 USB drive and a separate source. Do not use a boot drive, recovery drive or the only copy of any data.
+Version 0.1.0 adds physical Windows x64 USB creation on macOS. Version 0.0.1 remains file-backed. Use only trusted Windows media, a spare FAT32 USB drive and a separate source. Do not use a boot drive, recovery drive or the only copy of any data.
 
 ## Scope
 
@@ -69,7 +69,11 @@ The first refusal exposed an AppleDouble metadata file created by macOS for the 
 
 The reconnected drive passed a new local review. The original source manifest matched the earlier job. A full check of the stage took 89.146 seconds. The writer moved the old boot items into a backup, then activated Windows Setup with EFI last. Read-back of 6,430,046,250 bytes from the final paths took 90.400 seconds. The job reused the staged payload.
 
-An independent check found the backup items, confirmed the same GPT and FAT identities and matched the EFI loader and BCD hashes. The loader was an x86-64 EFI application. The writer exited before macOS ejected the drive, so the separate removal record carries the ejection result. Physical PC boot and a full Windows installation remain unobserved. A fresh one-pass hardware run with the latest code is also outstanding.
+An independent check found the backup items, confirmed the same GPT and FAT identities and matched the EFI loader and BCD hashes. The loader was an x86-64 EFI application. The writer exited before macOS ejected the drive, so the separate removal record carries the ejection result.
+
+### Physical Windows 11 installation
+
+On January 2, 2027, the operator reported that the verified stick successfully installed Windows 11 on a physical PC. The test used the release candidate on an Intel Mac, with separate staging and activation jobs. The original receipt records the writer's read-back result. The later installation report is separate evidence. PC model, firmware settings and Secure Boot status were not recorded. This result does not qualify a fresh single-pass run of the release package, every PC, or other host architectures.
 
 The installed wimlib 1.13.5 rejected the existing solid-compressed SWM resource table. The writer preserves these existing parts and checks their header fields, resource bounds and full file hashes. It reports this limited verification separately from the resource verification used when bitPour itself splits a WIM. Keep the original installation media.
 
